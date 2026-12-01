@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /audio
+Disallow: /bench
+
+Sitemap: https://sonus.yashvirafterhours.me/sitemap.xml

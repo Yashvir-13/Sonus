@@ -12,11 +12,58 @@
     <link rel="preconnect" href="https://sonus-api.yellowsky-96fbe236.centralindia.azurecontainerapps.io" crossorigin />
     <link rel="dns-prefetch" href="https://sonus-api.yellowsky-96fbe236.centralindia.azurecontainerapps.io" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Sonus — Adaptive Musical Practice System with Needleman-Wunsch sequence alignment, motor-habit diagnostics, and targeted remedial drills" />
+    <meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F8F8F6" media="(prefers-color-scheme: light)" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://sonus.yashvirafterhours.me/" />
+    <meta name="description" content="Sonus — Adaptive Musical Practice System with flowing piano and guitar notation, bar-by-bar timing diagnostics, chord &amp; scale diagrams, tuner, and targeted drills." />
     <title>Sonus — Adaptive Musical Practice System</title>
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sonus" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://sonus.yashvirafterhours.me/" />
+    <meta property="og:title" content="Sonus — Adaptive Musical Practice System" />
+    <meta property="og:description" content="Practice piano and guitar with flowing notation, bar-by-bar timing diagnostics, hand preparation shapes, chord &amp; scale atlas, and precision tuner." />
+    <meta property="og:image" content="https://sonus.yashvirafterhours.me/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Sonus Adaptive Musical Practice System overview for Piano &amp; Guitar" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sonus — Adaptive Musical Practice System" />
+    <meta name="twitter:description" content="Practice piano and guitar with flowing notation, bar-by-bar timing diagnostics, hand preparation shapes, chord &amp; scale atlas, and precision tuner." />
+    <meta name="twitter:image" content="https://sonus.yashvirafterhours.me/og-image.png" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Sonus",
+        "url": "https://sonus.yashvirafterhours.me/",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Web",
+        "description": "Adaptive musical practice studio for piano and guitar featuring flowing score notation, real-time bar timing diagnostics, hand preparation diagrams, chord & scale atlas, chromatic tuner, and personalized spaced repetition.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:720px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;">
+        <h1>Sonus — Adaptive Musical Practice System</h1>
+        <p>Sonus is an interactive web studio for piano and guitar learners featuring flowing score notation, real-time bar timing feedback, chord &amp; scale theory diagrams, a precision chromatic tuner, and mastery tracking.</p>
+        <p>Please enable JavaScript to launch the interactive Practice Studio.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

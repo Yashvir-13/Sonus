@@ -1,7 +1,11 @@
 {
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/api/(.*)",
+      "destination": "https://sonus-api.yellowsky-96fbe236.centralindia.azurecontainerapps.io/api/$1"
+    },
+    {
+      "source": "/((?!api/|assets/|worklets/|robots\\.txt$|sitemap\\.xml$|og-image\\.png$|favicon|apple-touch-icon\\.png$|icons\\.svg$).*)",
       "destination": "/index.html"
     }
   ],

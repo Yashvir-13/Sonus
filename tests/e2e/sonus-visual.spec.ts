@@ -217,4 +217,77 @@ test.describe('SONUS Immersive Frontend & Studio Navigation', () => {
     expect(pageErrors).toEqual([])
     expect(fatalConsoleErrors).toEqual([])
   })
+
+  test('Regression checks: zero blank landing scroll zones, Guitar launch, Theory scale box, and mobile /progress overflow', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const { pageErrors, fatalConsoleErrors } = attachErrorCollectors(page)
+
+    // 1. Landing continuous opacity check across key scroll milestones (34%, 58%, 80%)
+    await page.goto('/', { waitUntil: 'networkidle' })
+    const maxScroll = await page.evaluate(
+      () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+    )
+    for (const ratio of [0.13, 0.34, 0.57, 0.8]) {
+      await page.evaluate((y) => window.scrollTo(0, y), Math.round(maxScroll * ratio))
+      await page.waitForTimeout(250)
+      const maxOpacity = await page.evaluate(() => {
+        const acts = Array.from(document.querySelectorAll('[data-testid^="landing-act-"]'))
+        return Math.max(...acts.map((el) => Number.parseFloat(getComputedStyle(el).opacity || '0')))
+      })
+      expect(maxOpacity).toBeGreaterThan(0.15)
+    }
+
+    // 2. Direct /practice/knockin-cadence launches in Guitar mode (not Piano)
+    await page.goto('/practice/knockin-cadence', { waitUntil: 'networkidle' })
+    await expect(page.getByText(/GUITAR • 6-STRING CONTINUOUS TAB/i)).toBeVisible()
+
+    // 3. Chords & Scales F# Major scale spells purely with sharps and renders scale box
+    await page.goto('/chords-and-scales', { waitUntil: 'networkidle' })
+    await page.getByTestId('theory-root-F#').click()
+    await page.getByTestId('theory-cat-scales').click()
+    await expect(page.getByText('F# Major (Ionian)').first()).toBeVisible()
+    await expect(page.getByText('G#').first()).toBeVisible()
+    await expect(page.getByTestId('scale-root-dot').first()).toBeVisible()
+    expect(await page.getByText(/Fingering:\s*x\s*3\s*2\s*0\s*1\s*0/i).count()).toBe(0)
+
+    // 4. Mobile 390x844 /progress and /leaderboard have zero horizontal document overflow
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/progress', { waitUntil: 'networkidle' })
+    await expect(page.getByTestId('progress-dashboard-page')).toBeVisible()
+    await assertNoHorizontalOverflow(page)
+
+    await page.goto('/leaderboard', { waitUntil: 'networkidle' })
+    await expect(page.getByTestId('peer-comparison-page')).toBeVisible()
+    await assertNoHorizontalOverflow(page)
+
+    // 5. Verify SEO metadata in <head> and static assets (/robots.txt, /sitemap.xml, /og-image.png)
+    await page.goto('/', { waitUntil: 'networkidle' })
+    const seoState = await page.evaluate(() => ({
+      canonical: document.head.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+      ogImage: document.head.querySelector('meta[property="og:image"]')?.getAttribute('content'),
+      twitterCard: document.head.querySelector('meta[name="twitter:card"]')?.getAttribute('content'),
+      hasJsonLd: Boolean(document.head.querySelector('script[type="application/ld+json"]')),
+    }))
+    expect(seoState.canonical).toBe('https://sonus.yashvirafterhours.me/')
+    expect(seoState.ogImage).toBe('https://sonus.yashvirafterhours.me/og-image.png')
+    expect(seoState.twitterCard).toBe('summary_large_image')
+    expect(seoState.hasJsonLd).toBe(true)
+
+    const robotsRes = await page.request.get('/robots.txt')
+    expect(robotsRes.status()).toBe(200)
+    expect(await robotsRes.text()).toContain('Sitemap: https://sonus.yashvirafterhours.me/sitemap.xml')
+
+    const sitemapRes = await page.request.get('/sitemap.xml')
+    expect(sitemapRes.status()).toBe(200)
+    expect(await sitemapRes.text()).toContain('/chords-and-scales')
+
+    const ogImgRes = await page.request.get('/og-image.png')
+    expect(ogImgRes.status()).toBe(200)
+    expect(ogImgRes.headers()['content-type']).toContain('image/png')
+
+    expect(pageErrors).toEqual([])
+    expect(fatalConsoleErrors).toEqual([])
+  })
 })
