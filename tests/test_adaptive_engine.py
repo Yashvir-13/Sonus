@@ -128,3 +128,35 @@ def test_detect_habits_aggregate() -> None:
     assert "tempo_rushing" in pattern_types
     assert "voicing_drop" in pattern_types
     assert all(p["user_id"] == "u1" for p in patterns)
+
+
+def test_generate_grounded_report_excludes_missed_chords_from_timing_average() -> None:
+    """Omitted chords must not dilute avg_abs_timing_error_ms or avg_voicing_completeness."""
+    chord_metrics = [
+        {
+            "chord_index": 0,
+            "expected_chord": "C",
+            "detected_chord": "C",
+            "is_matched": True,
+            "onset_error_ms": 120.0,
+            "voicing_completeness": 1.0,
+            "missed_notes": [],
+            "extra_notes": [],
+        },
+        {
+            "chord_index": 1,
+            "expected_chord": "G",
+            "detected_chord": "",
+            "is_matched": False,
+            "onset_error_ms": 0.0,
+            "voicing_completeness": 0.0,
+            "missed_notes": ["G3", "B3", "D4"],
+            "extra_notes": [],
+        },
+    ]
+    report = generate_grounded_report(session_id="sess_miss", chord_metrics=chord_metrics)
+    assert report["facts"]["accuracy_pct"] == 50.0
+    assert report["facts"]["avg_abs_timing_error_ms"] == 120.0
+    assert report["facts"]["avg_onset_error_ms"] == 120.0
+    assert report["facts"]["avg_voicing_completeness"] == 1.0
+

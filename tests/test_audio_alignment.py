@@ -205,4 +205,53 @@ def test_compute_chord_similarity_with_acoustic_resonance() -> None:
     assert sim >= 0.85
 
 
+def test_align_empty_take_marks_all_chords_missed() -> None:
+    """Empty takes mark every reference chord unmatched with explicit missed notes."""
+    ref = [
+        {"name": "C", "beat": 1, "expected_pitches": [48, 52, 55]},
+        {"name": "G", "beat": 5, "expected_pitches": [43, 47, 50]},
+    ]
+    matches = align_chord_sequence([], ref, tempo_bpm=120)
+    assert len(matches) == 2
+    assert all(not m["is_matched"] for m in matches)
+    assert matches[0]["missed_notes"] == ["C3", "E3", "G3"]
+    assert matches[1]["missed_notes"] == ["G2", "B2", "D3"]
+
+
+def test_align_repeated_passage_with_skipped_opening_bar_does_not_misfire_count_in() -> None:
+    """Skipping bar 1 in a repeated motif must match bar 2+ cleanly rather than auto-shifting into bar 1."""
+    ref = [
+        {"name": "C", "beat": 1, "expected_pitches": [48, 52, 55]},
+        {"name": "C", "beat": 5, "expected_pitches": [48, 52, 55]},
+        {"name": "G", "beat": 9, "expected_pitches": [43, 47, 50]},
+        {"name": "Am", "beat": 13, "expected_pitches": [45, 48, 52]},
+    ]
+    # 60 BPM => bar 2 C is at 4.0s, bar 3 G at 8.0s, bar 4 Am at 12.0s.
+    # Bar 1 C (0.0s) was omitted; performer started cleanly on bar 2.
+    played = [
+        {"detected_name": "C", "timestamp_sec": 4.0, "pitches": [48, 52, 55]},
+        {"detected_name": "G", "timestamp_sec": 8.0, "pitches": [43, 47, 50]},
+        {"detected_name": "Am", "timestamp_sec": 12.0, "pitches": [45, 48, 52]},
+    ]
+    matches = align_chord_sequence(played, ref, tempo_bpm=60)
+    assert [m["is_matched"] for m in matches] == [False, True, True, True]
+
+
+def test_align_rejects_full_chromatic_cluster_mash() -> None:
+    """Mashing nearly all 12 pitch classes without a chord label must not match a triad."""
+    ref = [{"name": "C", "beat": 1, "expected_pitches": [60, 64, 67]}]
+    played = [
+        {"timestamp_sec": 0.0, "pitches": list(range(60, 72))},
+    ]
+    matches = align_chord_sequence(played, ref, tempo_bpm=120)
+    assert matches[0]["is_matched"] is False
+
+
+def test_align_rejects_non_positive_tempo() -> None:
+    """Non-positive tempo_bpm raises ValueError instead of crashing with ZeroDivisionError."""
+    with pytest.raises(ValueError, match="tempo_bpm"):
+        align_chord_sequence([], [{"name": "C", "beat": 1}], tempo_bpm=0)
+
+
+
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
+import math
 from typing import Annotated, Any
 from uuid import uuid4
 
@@ -138,6 +138,68 @@ async def _parse_take_request(
     raise Unprocessable(msg)
 
 
+def _parse_int_tempo(raw_tempo: object) -> int | None:
+    if raw_tempo is None:
+        return None
+    if isinstance(raw_tempo, bool):
+        raise Unprocessable("tempo_bpm must be an integer between 30 and 260")
+    if isinstance(raw_tempo, int):
+        return raw_tempo
+    if isinstance(raw_tempo, str):
+        try:
+            return int(raw_tempo.strip())
+        except ValueError as exc:
+            raise Unprocessable("tempo_bpm must be an integer between 30 and 260") from exc
+    raise Unprocessable("tempo_bpm must be an integer between 30 and 260")
+
+
+def _parse_lead_in_seconds(raw_lead_in: object) -> float:
+    if raw_lead_in is None or raw_lead_in == "":
+        return 0.0
+    if isinstance(raw_lead_in, bool):
+        raise Unprocessable("lead_in_seconds must be a finite non-negative number")
+    if not isinstance(raw_lead_in, int | float | str):
+        raise Unprocessable("lead_in_seconds must be a finite non-negative number")
+    try:
+        val = float(raw_lead_in)
+    except (ValueError, TypeError) as exc:
+        raise Unprocessable("lead_in_seconds must be a finite non-negative number") from exc
+    if not math.isfinite(val) or val < 0.0:
+        raise Unprocessable("lead_in_seconds must be a finite non-negative number")
+    return val
+
+
+def _validate_played_chords_payload(raw_chords: object) -> list[dict[str, Any]]:
+    if not isinstance(raw_chords, list):
+        raise Unprocessable("JSON body must contain 'played_chords' or 'chords' list")
+
+    validated: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_chords):
+        if not isinstance(item, dict):
+            raise Unprocessable(f"played_chords[{idx}] must be an object")
+
+        raw_ts = item.get("timestamp_sec", item.get("onset_time"))
+        if raw_ts is not None:
+            if isinstance(raw_ts, bool) or not isinstance(raw_ts, int | float):
+                raise Unprocessable(f"played_chords[{idx}].timestamp_sec must be a number")
+            if not math.isfinite(float(raw_ts)):
+                raise Unprocessable(f"played_chords[{idx}].timestamp_sec must be finite")
+
+        raw_pitches = item.get("pitches")
+        if raw_pitches is not None:
+            if not isinstance(raw_pitches, list):
+                raise Unprocessable(f"played_chords[{idx}].pitches must be a list of MIDI integers")
+            for p_idx, pitch in enumerate(raw_pitches):
+                if isinstance(pitch, bool) or not isinstance(pitch, int) or not (0 <= pitch <= 127):
+                    raise Unprocessable(
+                        f"played_chords[{idx}].pitches[{p_idx}] must be a MIDI note between 0 and 127"
+                    )
+
+        validated.append(item)
+
+    return validated
+
+
 async def _parse_multipart_take(
     request: Request,
 ) -> tuple[bytes, None, int | None, float]:
@@ -152,17 +214,11 @@ async def _parse_multipart_take(
         msg = "Uploaded audio file is empty"
         raise Unprocessable(msg)
 
-    submitted_tempo: int | None = None
-    raw_tempo = form.get("tempo_bpm")
-    if raw_tempo is not None:
-        with contextlib.suppress(ValueError):
-            submitted_tempo = int(str(raw_tempo))
-
-    submitted_lead_in = 0.0
-    raw_lead_in = form.get("lead_in_seconds") or form.get("count_in_seconds")
-    if raw_lead_in is not None:
-        with contextlib.suppress(ValueError):
-            submitted_lead_in = float(str(raw_lead_in))
+    submitted_tempo = _parse_int_tempo(form.get("tempo_bpm"))
+    raw_lead_in = form.get("lead_in_seconds")
+    if raw_lead_in is None:
+        raw_lead_in = form.get("count_in_seconds")
+    submitted_lead_in = _parse_lead_in_seconds(raw_lead_in)
 
     return audio_bytes, None, submitted_tempo, submitted_lead_in
 
@@ -170,32 +226,27 @@ async def _parse_multipart_take(
 async def _parse_json_take(
     request: Request,
 ) -> tuple[None, list[dict[str, Any]], int | None, float]:
-    raw_body = await request.json()
-    chords_list = raw_body.get("played_chords") if isinstance(raw_body, dict) else None
-    if chords_list is None and isinstance(raw_body, dict):
+    try:
+        raw_body = await request.json()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise Unprocessable("Invalid JSON request body") from exc
+
+    if not isinstance(raw_body, dict):
+        raise Unprocessable("JSON body must be an object containing 'played_chords' or 'chords'")
+
+    chords_list = raw_body.get("played_chords")
+    if chords_list is None:
         chords_list = raw_body.get("chords")
 
-    if not isinstance(chords_list, list):
-        msg = "JSON body must contain 'played_chords' or 'chords' list"
-        raise Unprocessable(msg)
+    validated_chords = _validate_played_chords_payload(chords_list)
+    submitted_tempo = _parse_int_tempo(raw_body.get("tempo_bpm"))
 
-    submitted_tempo: int | None = None
-    raw_tempo = raw_body.get("tempo_bpm") if isinstance(raw_body, dict) else None
-    if raw_tempo is not None:
-        with contextlib.suppress(ValueError, TypeError):
-            submitted_tempo = int(raw_tempo)
+    raw_lead_in = raw_body.get("lead_in_seconds")
+    if raw_lead_in is None:
+        raw_lead_in = raw_body.get("count_in_seconds")
+    submitted_lead_in = _parse_lead_in_seconds(raw_lead_in)
 
-    submitted_lead_in = 0.0
-    raw_lead_in = (
-        raw_body.get("lead_in_seconds") or raw_body.get("count_in_seconds")
-        if isinstance(raw_body, dict)
-        else None
-    )
-    if raw_lead_in is not None:
-        with contextlib.suppress(ValueError, TypeError):
-            submitted_lead_in = float(raw_lead_in)
-
-    return None, chords_list, submitted_tempo, submitted_lead_in
+    return None, validated_chords, submitted_tempo, submitted_lead_in
 
 
 def _default_context_for_exercise(exercise: Exercise | None) -> str:

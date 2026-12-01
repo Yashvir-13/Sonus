@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from src.lib.audio.voicing import evaluate_chord_voicing, midi_to_pitch_name
@@ -62,12 +63,24 @@ def _compute_chord_similarity(
         det_pcs_set = {n % 12 for n in det_notes}
         overlap = len(exp_pcs_set & det_pcs_set)
         recall = overlap / len(exp_pcs_set) if exp_pcs_set else 0.0
-        if recall == 1.0:
+        precision = overlap / len(det_pcs_set) if det_pcs_set else 0.0
+        # Guard against near-chromatic cluster mashing while still forgiving 3-4 overtones.
+        is_cluster_mash = len(det_pcs_set) >= max(8, 2 * len(exp_pcs_set) + 2) and precision < 0.35
+        if is_cluster_mash:
+            recall_score = round(recall * precision, 4)
+        elif recall == 1.0:
             recall_score = 0.90
         elif recall >= 0.66:
             recall_score = 0.65
 
     return max(raw_sim, chord_name_sim, recall_score)
+
+
+def _played_time_sec(played: dict[str, Any]) -> float:
+    """Safely extract played chord timestamp in seconds."""
+    raw = played.get("timestamp_sec", played.get("onset_time", 0.0))
+    val = float(raw) if raw is not None else 0.0
+    return val if math.isfinite(val) else 0.0
 
 
 def _compute_match_score(
@@ -78,7 +91,7 @@ def _compute_match_score(
 ) -> tuple[float, float, float]:
     """Compute Needleman-Wunsch match score applying Sakoe-Chiba temporal window constraint."""
     sim = _compute_chord_similarity(ref, played)
-    played_time = float(played.get("timestamp_sec", played.get("onset_time", 0.0)))
+    played_time = _played_time_sec(played)
     time_diff = abs(played_time - exp_time)
 
     # Sakoe-Chiba temporal band: reject distant chords outside window W
@@ -103,21 +116,86 @@ def align_chord_sequence(
     Implements a Sakoe-Chiba temporal window constraint (|t_det - t_exp| <= W)
     to prevent false matching of temporally distant chords and eliminate artificial timing caps.
     """
-    m = len(reference_chords)
-    n = len(played_chords)
+    if tempo_bpm <= 0:
+        raise ValueError("tempo_bpm must be positive")
 
+    m = len(reference_chords)
     if m == 0:
         return []
 
     beat_sec = 60.0 / tempo_bpm
     max_window = window_sec if window_sec is not None else max(2.5, 4.0 * beat_sec)
+    ordered_played = sorted(played_chords, key=_played_time_sec)
+
+    def expected_time_sec(chord_dict: dict[str, Any]) -> float:
+        beat = float(chord_dict.get("beat", 1.0))
+        return (beat - 1.0) * beat_sec
+
+    def _run_dp(
+        candidate_played: list[dict[str, Any]],
+    ) -> tuple[float, dict[int, int | None]]:
+        cand_len = len(candidate_played)
+        gap_ref = -3.0
+        gap_played = -2.0
+
+        dp = [[0.0] * (cand_len + 1) for _ in range(m + 1)]
+        for i in range(1, m + 1):
+            dp[i][0] = dp[i - 1][0] + gap_ref
+        for j in range(1, cand_len + 1):
+            dp[0][j] = dp[0][j - 1] + gap_played
+
+        for i in range(1, m + 1):
+            ref = reference_chords[i - 1]
+            exp_time = expected_time_sec(ref)
+            for j in range(1, cand_len + 1):
+                played = candidate_played[j - 1]
+                score, _, _ = _compute_match_score(ref, played, exp_time, max_window)
+                match_score = dp[i - 1][j - 1] + score
+                del_score = dp[i - 1][j] + gap_ref
+                ins_score = dp[i][j - 1] + gap_played
+                dp[i][j] = max(match_score, del_score, ins_score)
+
+        i, j = m, cand_len
+        pairs: dict[int, int | None] = {}
+        while i > 0 or j > 0:
+            if i > 0 and j > 0:
+                ref = reference_chords[i - 1]
+                played = candidate_played[j - 1]
+                exp_time = expected_time_sec(ref)
+                score, sim, time_diff = _compute_match_score(ref, played, exp_time, max_window)
+                if abs(dp[i][j] - (dp[i - 1][j - 1] + score)) < 1e-6:
+                    pairs[i - 1] = (j - 1) if (sim >= 0.5 and time_diff <= max_window) else None
+                    i -= 1
+                    j -= 1
+                    continue
+
+            if i > 0 and abs(dp[i][j] - (dp[i - 1][j] + gap_ref)) < 1e-6:
+                pairs[i - 1] = None
+                i -= 1
+            else:
+                j -= 1
+
+        return dp[m][cand_len], pairs
+
+    def _shift_by_offset(seq: list[dict[str, Any]], offset: float) -> list[dict[str, Any]]:
+        return [
+            {**c, "timestamp_sec": max(0.0, _played_time_sec(c) - offset)}
+            for c in seq
+            if _played_time_sec(c) >= (offset - 0.25)
+        ]
 
     # Apply lead-in / count-in offset correction
+    active_played = ordered_played
+    _, aligned_pairs = _run_dp(active_played)
+
     offset_sec = float(lead_in_sec)
-    if offset_sec <= 0.0 and played_chords and reference_chords:
-        # Auto-detect standard 4-beat or 3-beat count-in delay if performance starts late
-        first_played_t = float(played_chords[0].get("timestamp_sec", 0.0))
-        sim_first = _compute_chord_similarity(reference_chords[0], played_chords[0])
+    if offset_sec > 0.0:
+        active_played = _shift_by_offset(ordered_played, offset_sec)
+        _, aligned_pairs = _run_dp(active_played)
+    elif ordered_played and reference_chords:
+        # Auto-detect 3/4-beat count-in ONLY if shifting improves DP match count or score
+        first_played_t = _played_time_sec(ordered_played[0])
+        sim_first = _compute_chord_similarity(reference_chords[0], ordered_played[0])
         approx_4beat_count_in = 4.0 * beat_sec
         approx_3beat_count_in = 3.0 * beat_sec
         if (
@@ -129,72 +207,16 @@ def align_chord_sequence(
                 or abs(first_played_t - approx_3beat_count_in) < (1.0 * beat_sec)
             )
         ):
-            offset_sec = first_played_t
-
-    if offset_sec > 0.0:
-        norm_played: list[dict[str, Any]] = []
-        for c in played_chords:
-            t = float(c.get("timestamp_sec", c.get("onset_time", 0.0)))
-            if t >= (offset_sec - 0.25):
-                norm_played.append({
-                    **c,
-                    "timestamp_sec": max(0.0, t - offset_sec),
-                })
-        played_chords = norm_played
-        n = len(played_chords)
-
-    def expected_time_sec(chord_dict: dict[str, Any]) -> float:
-        beat = float(chord_dict.get("beat", 1.0))
-        return (beat - 1.0) * beat_sec
-
-    # Needleman-Wunsch DP tables
-    gap_ref = -3.0
-    gap_played = -2.0
-
-    dp = [[0.0] * (n + 1) for _ in range(m + 1)]
-    for i in range(1, m + 1):
-        dp[i][0] = dp[i - 1][0] + gap_ref
-    for j in range(1, n + 1):
-        dp[0][j] = dp[0][j - 1] + gap_played
-
-    for i in range(1, m + 1):
-        ref = reference_chords[i - 1]
-        exp_time = expected_time_sec(ref)
-        for j in range(1, n + 1):
-            played = played_chords[j - 1]
-            score, _, _ = _compute_match_score(ref, played, exp_time, max_window)
-
-            match_score = dp[i - 1][j - 1] + score
-            del_score = dp[i - 1][j] + gap_ref
-            ins_score = dp[i][j - 1] + gap_played
-
-            dp[i][j] = max(match_score, del_score, ins_score)
-
-    # Backtracking to find optimal alignment
-    i, j = m, n
-    aligned_pairs: dict[int, int | None] = {}
-
-    while i > 0 or j > 0:
-        if i > 0 and j > 0:
-            ref = reference_chords[i - 1]
-            played = played_chords[j - 1]
-            exp_time = expected_time_sec(ref)
-            score, sim, time_diff = _compute_match_score(ref, played, exp_time, max_window)
-
-            if abs(dp[i][j] - (dp[i - 1][j - 1] + score)) < 1e-6:
-                if sim >= 0.5 and time_diff <= max_window:
-                    aligned_pairs[i - 1] = j - 1
-                else:
-                    aligned_pairs[i - 1] = None
-                i -= 1
-                j -= 1
-                continue
-
-        if i > 0 and abs(dp[i][j] - (dp[i - 1][j] + gap_ref)) < 1e-6:
-            aligned_pairs[i - 1] = None
-            i -= 1
-        else:
-            j -= 1
+            unshifted_score, unshifted_pairs = _run_dp(ordered_played)
+            unshifted_matches = sum(1 for v in unshifted_pairs.values() if v is not None)
+            cand_played = _shift_by_offset(ordered_played, first_played_t)
+            cand_score, cand_pairs = _run_dp(cand_played)
+            cand_matches = sum(1 for v in cand_pairs.values() if v is not None)
+            if cand_matches > unshifted_matches or (
+                cand_matches == unshifted_matches and cand_score > unshifted_score + 0.5
+            ):
+                active_played = cand_played
+                aligned_pairs = cand_pairs
 
     # Format output for each reference chord
     results: list[dict[str, Any]] = []
@@ -205,8 +227,8 @@ def align_chord_sequence(
 
         played_idx = aligned_pairs.get(ref_idx)
         if played_idx is not None:
-            played = played_chords[played_idx]
-            played_time = float(played.get("timestamp_sec", played.get("onset_time", 0.0)))
+            played = active_played[played_idx]
+            played_time = _played_time_sec(played)
             det_pitches = [int(p) for p in played.get("pitches", [])]
             detected_chord_name = str(played.get("detected_name", "") or played.get("chord", "")) or expected_chord_name
 
@@ -240,7 +262,5 @@ def align_chord_sequence(
                 "missed_notes": missed_names,
                 "extra_notes": [],
             })
-
-    return results
 
     return results

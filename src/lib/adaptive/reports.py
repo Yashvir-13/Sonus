@@ -57,10 +57,6 @@ def generate_grounded_report(
         missed = metric.get("missed_notes", [])
         is_matched = metric.get("is_matched", False)
 
-        total_onset_error += onset_error
-        total_abs_onset_error += abs(onset_error)
-        total_voicing += voicing
-
         if not is_matched:
             fact_id = f"fact_{session_id}_missed_{idx}"
             grounded_facts.append({
@@ -76,6 +72,10 @@ def generate_grounded_report(
                 f"- {chord_name} (index {idx}): Omitted or misaligned.",
             )
             continue
+
+        total_onset_error += onset_error
+        total_abs_onset_error += abs(onset_error)
+        total_voicing += voicing
 
         detail_parts: list[str] = []
         if voicing < 1.0 or missed:
@@ -109,11 +109,11 @@ def generate_grounded_report(
 
         summary_lines.append(f"- {chord_name}: {', '.join(detail_parts)}.")
 
-    avg_onset = round(total_onset_error / total_chords, 1) if total_chords > 0 else 0.0
+    avg_onset = round(total_onset_error / matched_chords, 1) if matched_chords > 0 else 0.0
     avg_abs_onset = (
-        round(total_abs_onset_error / total_chords, 1) if total_chords > 0 else 0.0
+        round(total_abs_onset_error / matched_chords, 1) if matched_chords > 0 else 0.0
     )
-    avg_voicing = round(total_voicing / total_chords, 2) if total_chords > 0 else 0.0
+    avg_voicing = round(total_voicing / matched_chords, 2) if matched_chords > 0 else 0.0
 
     facts: dict[str, Any] = {
         "total_chords": total_chords,

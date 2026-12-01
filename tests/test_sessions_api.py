@@ -209,3 +209,58 @@ async def test_submit_take_wav_file(async_client: AsyncClient, tmp_path: Path) -
     assert analysis["session_id"] == sess_id
     assert analysis["state"] == "completed"
     assert "chord_metrics" in analysis
+
+
+@pytest.mark.anyio
+async def test_submit_take_rejects_malformed_and_invalid_inputs(async_client: AsyncClient) -> None:
+    """Malformed JSON, invalid played_chords entries, NaN/Inf, and bad tempo return 422 Problem Details."""
+    create_resp = await async_client.post(
+        "/api/sessions",
+        json={"exercise_id": "ex_test_prog", "tempo_bpm": 120},
+    )
+    assert create_resp.status_code == 201
+    sess_id = create_resp.json()["id"]
+
+    # 1. Invalid JSON body
+    bad_json = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        content=b"{not-valid-json",
+        headers={"content-type": "application/json"},
+    )
+    assert bad_json.status_code == 422
+
+    # 2. Non-dict element in played_chords
+    bad_item = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        json={"played_chords": ["not-an-object"]},
+    )
+    assert bad_item.status_code == 422
+
+    # 3. Non-numeric timestamp_sec
+    bad_ts = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        json={"played_chords": [{"chord": "C", "timestamp_sec": "early"}]},
+    )
+    assert bad_ts.status_code == 422
+
+    # 4. Out-of-range pitch
+    bad_pitch = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        json={"played_chords": [{"chord": "C", "timestamp_sec": 0.0, "pitches": [999]}]},
+    )
+    assert bad_pitch.status_code == 422
+
+    # 5. Invalid tempo string in JSON
+    bad_tempo = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        json={"played_chords": [], "tempo_bpm": "fast"},
+    )
+    assert bad_tempo.status_code == 422
+
+    # 6. Corrupted non-WAV upload
+    bad_wav = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        files={"audio_file": ("fake.wav", b"NOT_A_RIFF_WAV_FILE", "audio/wav")},
+    )
+    assert bad_wav.status_code == 422
+

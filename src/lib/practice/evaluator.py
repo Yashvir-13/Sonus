@@ -109,7 +109,7 @@ class PracticeTakeEvaluator:
             }
             chord_metric_records.append(metric_record)
 
-        # 3. Detect Habits
+        # 3. Detect Habits (only evaluate direct score-adjacent transitions)
         detected_habits: list[dict[str, Any]] = []
         transitions: list[dict[str, Any]] = [
             {
@@ -118,6 +118,7 @@ class PracticeTakeEvaluator:
                 "transition_latency_ms": abs(matched[i + 1]["onset_error_ms"]),
             }
             for i in range(len(matched) - 1)
+            if int(matched[i + 1]["chord_index"]) == int(matched[i]["chord_index"]) + 1
         ]
         detected_habits.extend(detect_transition_lag_patterns(transitions, threshold_ms=80.0, min_evidence=2))
         detected_habits.extend(detect_tempo_rushing_patterns(matched, rush_threshold_ms=-25.0, min_evidence=2))
