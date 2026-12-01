@@ -422,7 +422,7 @@ export function GuitarTunerPage({
                 </span>
               </div>
 
-              <div className="h-6 w-px bg-zinc-200 dark:border-zinc-800" />
+              <div className="h-6 w-px bg-zinc-200 dark:bg-zinc-800" />
 
               <div className="text-center">
                 <span className="text-[10px] text-zinc-400 block uppercase">Cents Deviation</span>
@@ -439,7 +439,7 @@ export function GuitarTunerPage({
                 </span>
               </div>
 
-              <div className="h-6 w-px bg-zinc-200 dark:border-zinc-800" />
+              <div className="h-6 w-px bg-zinc-200 dark:bg-zinc-800" />
 
               <div className="text-center">
                 <span className="text-[10px] text-zinc-400 block uppercase">Tuner Status</span>

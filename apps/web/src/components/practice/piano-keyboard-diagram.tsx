@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react'
+import { shouldPreferFlats } from '@/lib/music/instrument-lens'
 
 export interface PianoKeyboardDiagramProps {
   /** Array of Left-Hand MIDI pitches (highlighted in Terracotta #9A2A2A) */
@@ -22,6 +23,9 @@ export interface PianoKeyboardDiagramProps {
   /** Optional chord title or badge caption */
   chordName?: string
 
+  /** Override accidental spelling preference for black keys (e.g. Eb vs D#) */
+  preferFlats?: boolean
+
   /** Display note pitch labels on pressed keys (default true) */
   showLabels?: boolean
 
@@ -38,6 +42,7 @@ export const BLACK_KEY_WIDTH = 12
 export const BLACK_KEY_HEIGHT = 48
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+const FLAT_NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
 const BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10])
 
 export type KeyHandState = 'lh' | 'rh' | 'both' | 'none'
@@ -72,7 +77,11 @@ export function resolveKeyHandState(
   return 'none'
 }
 
-export function buildKeyboardLayout(startMidi: number, endMidi: number): {
+export function buildKeyboardLayout(
+  startMidi: number,
+  endMidi: number,
+  preferFlats = false
+): {
   whiteKeys: KeyLayoutModel[]
   blackKeys: KeyLayoutModel[]
   totalWidth: number
@@ -81,11 +90,12 @@ export function buildKeyboardLayout(startMidi: number, endMidi: number): {
   const blackKeySpecs: { midi: number; noteName: string; octave: number; pitchClass: number; whiteIndexBefore: number }[] = []
 
   let currentWhiteIndex = 0
+  const noteTable = preferFlats ? FLAT_NOTE_NAMES : NOTE_NAMES
 
   for (let midi = startMidi; midi <= endMidi; midi++) {
     const pc = ((midi % 12) + 12) % 12
     const octave = Math.floor(midi / 12) - 1
-    const noteName = `${NOTE_NAMES[pc]}${octave}`
+    const noteName = `${noteTable[pc]}${octave}`
     const isBlack = BLACK_PITCH_CLASSES.has(pc)
     const isMiddleC = midi === 60
 
@@ -147,6 +157,7 @@ export function PianoKeyboardDiagram({
   endMidi = 72,
   onKeyClick,
   chordName,
+  preferFlats,
   showLabels = true,
   showOctaveMarkers = true,
   className = '',
@@ -154,10 +165,11 @@ export function PianoKeyboardDiagram({
   const lhSet = useMemo(() => new Set(lhPitches), [lhPitches])
   const rhSet = useMemo(() => new Set(rhPitches), [rhPitches])
   const activeSet = useMemo(() => new Set(activePitches), [activePitches])
+  const effectivePreferFlats = preferFlats ?? shouldPreferFlats(chordName)
 
   const { whiteKeys, blackKeys, totalWidth } = useMemo(
-    () => buildKeyboardLayout(startMidi, endMidi),
-    [startMidi, endMidi]
+    () => buildKeyboardLayout(startMidi, endMidi, effectivePreferFlats),
+    [startMidi, endMidi, effectivePreferFlats]
   )
 
   const handleKeyInteraction = (midi: number) => {

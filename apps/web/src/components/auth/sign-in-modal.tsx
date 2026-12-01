@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { SignIn, SignUp } from '@clerk/react'
+import { X } from 'lucide-react'
+import { useTheme } from '@/hooks/use-theme'
 
 export type SignInModalProps = {
   isOpen: boolean
@@ -18,6 +20,7 @@ export function SignInModal({
   initialMode = 'sign-in',
   isSignedIn = false,
 }: SignInModalProps): React.JSX.Element | null {
+  const { isDark } = useTheme()
   const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>(initialMode)
   const [prevInitialMode, setPrevInitialMode] = useState(initialMode)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
@@ -120,29 +123,43 @@ export function SignInModal({
           onClose()
         }
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-[#111114] border border-zinc-800 p-6 sm:p-8 shadow-2xl text-zinc-100 max-h-[92vh] overflow-y-auto scrollbar-none backdrop:bg-black/80 backdrop:backdrop-blur-md open:block"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 p-6 sm:p-8 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[92vh] overflow-y-auto scrollbar-none backdrop:bg-black/75 backdrop:backdrop-blur-md"
     >
         {/* Close Button */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 rounded-lg px-2 py-1 text-xs font-mono font-bold text-zinc-400 hover:text-zinc-100 border border-zinc-800 hover:bg-zinc-900 transition-colors cursor-pointer"
+          className="absolute top-4 right-4 rounded-lg p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
           aria-label="Close dialog"
         >
-          ✕
+          <X className="size-4" aria-hidden="true" />
         </button>
 
         {hasClerkKey ? (
-          <div className="pt-2 flex flex-col items-center">
+          <div className="pt-1 flex flex-col items-center">
+            {/* Sonus Branded Header */}
+            <div className="w-full text-center mb-4">
+              <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-amber-600 dark:text-amber-500 font-bold mb-1">
+                <span>§</span>
+                <span>SONUS</span>
+              </div>
+              <h2 className="font-brand text-xl font-bold text-zinc-900 dark:text-zinc-100">
+                {authMode === 'sign-in' ? 'Sign in to Sonus' : 'Create your Sonus account'}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                Save practice takes, track mastery, and join piece leaderboards.
+              </p>
+            </div>
+
             {/* Mode Switcher Tabs */}
-            <div className="flex border-b border-zinc-800 mb-5 w-full">
+            <div className="flex border-b border-zinc-200 dark:border-zinc-800 mb-5 w-full">
               <button
                 type="button"
                 onClick={() => setAuthMode('sign-in')}
                 className={`flex-1 py-2.5 text-xs font-mono font-semibold text-center border-b-2 transition-colors cursor-pointer ${
                   authMode === 'sign-in'
-                    ? 'border-amber-500 text-amber-500'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    ? 'border-amber-500 text-amber-600 dark:text-amber-500'
+                    : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Sign In
@@ -152,27 +169,54 @@ export function SignInModal({
                 onClick={() => setAuthMode('sign-up')}
                 className={`flex-1 py-2.5 text-xs font-mono font-semibold text-center border-b-2 transition-colors cursor-pointer ${
                   authMode === 'sign-up'
-                    ? 'border-amber-500 text-amber-500'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    ? 'border-amber-500 text-amber-600 dark:text-amber-500'
+                    : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Create Account
               </button>
             </div>
 
-            {authMode === 'sign-in' ? (
-              <SignIn
-                routing="hash"
-                fallbackRedirectUrl={returnUrl}
-                forceRedirectUrl={returnUrl}
-              />
-            ) : (
-              <SignUp
-                routing="hash"
-                fallbackRedirectUrl={returnUrl}
-                forceRedirectUrl={returnUrl}
-              />
-            )}
+            {(() => {
+              const clerkAppearance = {
+                variables: {
+                  colorPrimary: '#f59e0b',
+                  colorBackground: isDark ? '#111114' : '#ffffff',
+                  colorInputBackground: isDark ? '#09090b' : '#ffffff',
+                  colorInputText: isDark ? '#f4f4f5' : '#18181b',
+                  colorText: isDark ? '#f4f4f5' : '#18181b',
+                  colorTextSecondary: isDark ? '#a1a1aa' : '#52525b',
+                  colorNeutral: isDark ? '#e4e4e7' : '#27272a',
+                  borderRadius: '0.5rem',
+                },
+                elements: {
+                  rootBox: 'w-full',
+                  cardBox: 'w-full shadow-none border-0 bg-transparent',
+                  card: 'w-full shadow-none border-0 bg-transparent p-0',
+                  header: 'hidden',
+                  headerTitle: 'hidden',
+                  headerSubtitle: 'hidden',
+                  footer: 'bg-transparent border-t border-zinc-200 dark:border-zinc-800/80 pt-3 mt-2',
+                  footerAction: 'hidden',
+                },
+              }
+
+              return authMode === 'sign-in' ? (
+                <SignIn
+                  routing="hash"
+                  fallbackRedirectUrl={returnUrl}
+                  forceRedirectUrl={returnUrl}
+                  appearance={clerkAppearance}
+                />
+              ) : (
+                <SignUp
+                  routing="hash"
+                  fallbackRedirectUrl={returnUrl}
+                  forceRedirectUrl={returnUrl}
+                  appearance={clerkAppearance}
+                />
+              )
+            })()}
           </div>
         ) : (
           <div className="space-y-6">
@@ -186,10 +230,10 @@ export function SignInModal({
                   SONUS WORKSTATION AUTH
                 </span>
               </div>
-              <h3 className="font-sans text-xl font-bold tracking-tight text-zinc-100 pt-1">
+              <h3 className="font-sans text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 pt-1">
                 Sign in to Sonus
               </h3>
-              <p className="text-xs text-zinc-400 font-sans leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
                 Launch the acoustic practice workstation, inspect measure-level timing and voicing errors, and run closed-loop habit drills.
               </p>
             </div>
@@ -208,16 +252,16 @@ export function SignInModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full rounded-lg border border-zinc-800 bg-[#09090B] py-2.5 px-4 text-xs font-mono text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200 transition-colors cursor-pointer"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#F8F8F6] dark:bg-[#09090B] py-2.5 px-4 text-xs font-mono text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors cursor-pointer"
               >
                 Explore Repertoire First
               </button>
             </div>
 
             {/* Config Notice for Live Clerk Key */}
-            <div className="rounded-lg border border-zinc-800/80 bg-[#09090B] p-3 text-[11px] font-mono text-zinc-500 text-left">
-              <span className="font-bold text-amber-500 block mb-0.5">Local Session Mode</span>
-              Set <code className="text-zinc-300">VITE_CLERK_PUBLISHABLE_KEY</code> in <code className="text-zinc-300">apps/web/.env</code> to sync longitudinal habit records with Clerk JWT identity.
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-[#F8F8F6] dark:bg-[#09090B] p-3 text-[11px] font-mono text-zinc-600 dark:text-zinc-500 text-left">
+              <span className="font-bold text-amber-600 dark:text-amber-500 block mb-0.5">Local Session Mode</span>
+              Set <code className="text-zinc-800 dark:text-zinc-300">VITE_CLERK_PUBLISHABLE_KEY</code> in <code className="text-zinc-800 dark:text-zinc-300">apps/web/.env</code> to sync longitudinal habit records with Clerk JWT identity.
             </div>
           </div>
         )}

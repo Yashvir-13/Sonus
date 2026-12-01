@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense, startTransition } from 'react'
 import { MotionConfig, AnimatePresence, motion } from 'motion/react'
 import { UserButton } from '@clerk/react'
 import { SignInModal } from '@/components/auth/sign-in-modal'
@@ -371,9 +371,21 @@ export default function App({
   const [userProfile, setUserProfile] = useState<{ name: string; username: string; email: string } | null>(null)
   const [isLoadingProfile, setIsLoadingProfile] = useState(false)
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null)
-  const [practiceInstrument, setPracticeInstrument] = useState<'guitar' | 'piano'>(
-    studioPrefs.defaultInstrument || 'guitar'
+  const initialResolvedSong = useMemo(
+    () =>
+      availableExercises.find((s) => s.id === selectedSongId) ??
+      BUILTIN_FULL_SONGS.find((s) => s.id === selectedSongId),
+    // Computed cleanly for initial instrument state fallback on first render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
   )
+  const [practiceInstrument, setPracticeInstrument] = useState<'guitar' | 'piano'>(() => {
+    const songInst = initialResolvedSong?.instrument?.toLowerCase()
+    if (songInst === 'guitar' || songInst === 'piano') {
+      return songInst
+    }
+    return studioPrefs.defaultInstrument || 'guitar'
+  })
   const [practiceMode, setPracticeMode] = useState<'listen' | 'practice'>('practice')
   const [practiceNotationMode, setPracticeNotationMode] = useState<'staff' | 'keys'>(
     studioPrefs.defaultNotation || 'staff'
@@ -566,6 +578,113 @@ export default function App({
     }
   }, [loadBackendData])
 
+  // Preload lazy route modules once the initial frame settles so tab transitions never flash a spinner
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const timer = window.setTimeout(() => {
+      void import('@/components/practice/practice-studio-cockpit')
+      void import('@/components/theory/chords-scales-page')
+      void import('@/components/tuner/guitar-tuner-page')
+      void import('@/components/progress/progress-dashboard-page')
+      void import('@/components/community/peer-comparison-page')
+    }, 800)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  // Synchronize document title, meta description, canonical URL, and Open Graph route tags
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const origin = 'https://sonus.yashvirafterhours.me'
+    const routePath = viewToPath(activeView, selectedSong?.id)
+    const canonicalHref = `${origin}${routePath === '/' ? '/' : routePath}`
+
+    const metaMap: Record<AppViewMode, { title: string; description: string }> = {
+      landing: {
+        title: 'Sonus — Adaptive Musical Practice System',
+        description:
+          'Practice piano and guitar with flowing notation, bar-by-bar timing diagnostics, hand preparation shapes, chord & scale atlas, and precision tuner.',
+      },
+      practice: {
+        title: selectedSong?.title
+          ? `${selectedSong.title.replace(/\s*\([^)]*\)\s*/g, '')} — Practice Studio | Sonus`
+          : 'Practice Studio — Sonus',
+        description:
+          'Interactive piano and guitar practice workstation with flowing grand staff, 6-string tablature, hand preparation guide, and real-time take diagnostics.',
+      },
+      theory: {
+        title: 'Chords & Scales Atlas — Sonus',
+        description:
+          'Interactive 12-root reference for guitar and piano triads, sevenths, extended jazz voicings, and movable scale fretboard patterns.',
+      },
+      tuner: {
+        title: 'Chromatic Guitar Tuner — Sonus',
+        description:
+          'Real-time pitch detection chromatic guitar tuner with Karplus-Strong acoustic reference string plucks and cent deviation dial.',
+      },
+      progress: {
+        title: 'Progress & Adaptive Coach — Sonus',
+        description:
+          'Longitudinal Bayesian Knowledge Tracing mastery, spaced repetition review queue, and targeted transition speed drills.',
+      },
+      community: {
+        title: 'Peer Benchmarks & Leaderboards — Sonus',
+        description:
+          'Compare transition timing, voicing completeness, and challenge repertoire leaderboard scores against fellow musicians.',
+      },
+      audio: {
+        title: 'Audio Test Bench — Sonus',
+        description: 'Internal acoustic diagnostics and pitch detection calibration bench.',
+      },
+    }
+
+    const activeMeta = metaMap[activeView]
+    document.title = activeMeta.title
+
+    const setMetaContent = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`)
+      if (!el) {
+        el = document.createElement('meta')
+        el.setAttribute(attr, key)
+        document.head.appendChild(el)
+      }
+      el.setAttribute('content', content)
+    }
+
+    setMetaContent('name', 'description', activeMeta.description)
+    setMetaContent('property', 'og:title', activeMeta.title)
+    setMetaContent('property', 'og:description', activeMeta.description)
+    setMetaContent('property', 'og:url', canonicalHref)
+    setMetaContent('name', 'twitter:title', activeMeta.title)
+    setMetaContent('name', 'twitter:description', activeMeta.description)
+    setMetaContent('name', 'robots', activeView === 'audio' ? 'noindex, nofollow' : 'index, follow')
+
+    let canonical = document.head.querySelector('link[rel="canonical"]')
+    if (!canonical) {
+      canonical = document.createElement('link')
+      canonical.setAttribute('rel', 'canonical')
+      document.head.appendChild(canonical)
+    }
+    canonical.setAttribute('href', canonicalHref)
+  }, [activeView, selectedSong])
+
+  const syncInstrumentForSongId = useCallback(
+    (songId: string, preferred?: 'guitar' | 'piano') => {
+      if (preferred) {
+        setPracticeInstrument(preferred)
+        setPrevSyncedSongId(songId)
+        return
+      }
+      const found =
+        availableExercises.find((s) => s.id === songId) ??
+        BUILTIN_FULL_SONGS.find((s) => s.id === songId)
+      if (found?.instrument) {
+        setPracticeInstrument(found.instrument.toLowerCase() === 'guitar' ? 'guitar' : 'piano')
+        setPrevSyncedSongId(found.id)
+      }
+    },
+    [availableExercises]
+  )
+
   // Synchronize browser history navigation (Back / Forward buttons)
   useEffect(() => {
     const handlePopState = () => {
@@ -574,6 +693,7 @@ export default function App({
       setActiveView(view)
       if (songId) {
         setSelectedSongId(songId)
+        syncInstrumentForSongId(songId)
         if (songId.startsWith('drill_chord_') && !availableExercises.some((e) => e.id === songId)) {
           const rawChord = songId
             .replace(/^drill_chord_/, '')
@@ -588,7 +708,7 @@ export default function App({
 
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [availableExercises, studioPrefs])
+  }, [availableExercises, studioPrefs, syncInstrumentForSongId])
 
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
   const hasValidClerkKey = Boolean(
@@ -693,21 +813,25 @@ export default function App({
       }
     }
 
-    setActiveView(view)
-    if (targetSongId) {
-      setSelectedSongId(targetSongId)
-    }
-  }, [selectedSongId])
+    startTransition(() => {
+      setActiveView(view)
+      if (targetSongId) {
+        setSelectedSongId(targetSongId)
+        syncInstrumentForSongId(targetSongId)
+      }
+    })
+  }, [selectedSongId, syncInstrumentForSongId])
 
   const handleSelectSong = useCallback((songId: string) => {
     setSelectedSongId(songId)
+    syncInstrumentForSongId(songId)
     if (typeof window !== 'undefined' && activeView === 'practice') {
       const nextPath = `/practice/${exerciseIdToSlug(songId)}`
       if (window.location.pathname !== nextPath) {
         window.history.pushState({ view: 'practice', songId }, '', nextPath)
       }
     }
-  }, [activeView])
+  }, [activeView, syncInstrumentForSongId])
 
   const handleLaunchRecommendedDrill = (rec: AdaptiveExerciseRecommendation) => {
     setSelectedSongId(rec.songId)
@@ -733,10 +857,11 @@ export default function App({
         return [...prev, drill]
       })
       setSelectedSongId(drill.id)
+      syncInstrumentForSongId(drill.id)
       setPendingLoopDrill(null)
       navigateToView('practice', drill.id)
     },
-    [studioPrefs, navigateToView]
+    [studioPrefs, navigateToView, syncInstrumentForSongId]
   )
 
   const latestSession = sessionHistory[sessionHistory.length - 1]
@@ -925,7 +1050,7 @@ export default function App({
           </div>
 
           {/* Zone 2: Navigation Tabs with shared layoutId underline */}
-          <nav className="order-3 lg:order-2 w-full lg:w-auto flex items-center gap-1 text-xs font-mono overflow-x-auto scrollbar-none pb-0.5 lg:pb-0">
+          <nav className="order-3 lg:order-2 w-full lg:w-auto flex items-center justify-start sm:justify-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-mono overflow-x-auto scrollbar-none pb-0.5 lg:pb-0">
             {(
               [
                 { id: 'practice', testId: 'nav-pill-practice', label: 'Practice', shortLabel: 'Studio', icon: Music },
@@ -944,7 +1069,7 @@ export default function App({
                     type="button"
                     data-testid={tab.testId}
                     onClick={() => navigateToView(tab.id)}
-                    className={`relative px-2.5 sm:px-3 py-1 rounded-lg font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`relative px-2 sm:px-3 py-1 rounded-lg font-bold flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
                         ? 'text-zinc-950 dark:text-zinc-100'
                         : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
@@ -993,6 +1118,7 @@ export default function App({
       <Suspense
         fallback={
           <MusicianLoadingScreen
+            fullscreen={false}
             headline="Loading Studio Module"
             subtext="Preparing interactive acoustic stand..."
           />
@@ -1011,6 +1137,7 @@ export default function App({
               const chosen = songId || selectedSongId
               if (songId) {
                 setSelectedSongId(songId)
+                syncInstrumentForSongId(songId)
                 setPendingLoopDrill(null)
                 navigateToView('practice', chosen)
               } else {
@@ -1148,6 +1275,7 @@ export default function App({
           onOpenProgress={() => navigateToView('progress')}
           onPracticePiece={(songId, _targetBpm) => {
             setSelectedSongId(songId)
+            syncInstrumentForSongId(songId)
             setPendingLoopDrill(null)
             navigateToView('practice', songId)
           }}
@@ -1208,8 +1336,9 @@ export default function App({
         onClose={() => setIsSessionSelectorOpen(false)}
         availableExercises={availableExercises}
         currentSongId={selectedSongId}
-        onLaunchSession={(song, _instrument) => {
+        onLaunchSession={(song, instrument) => {
           setSelectedSongId(song.id)
+          syncInstrumentForSongId(song.id, instrument)
           setIsSessionSelectorOpen(false)
           navigateToView('practice', song.id)
         }}
@@ -1250,7 +1379,15 @@ export default function App({
           </header>
 
           <section aria-label="Testing Studio" className="w-full">
-            <Suspense fallback={<MusicianLoadingScreen headline="Loading Acoustic Bench" subtext="Initializing audio analyzers..." />}>
+            <Suspense
+              fallback={
+                <MusicianLoadingScreen
+                  fullscreen={false}
+                  headline="Loading Acoustic Bench"
+                  subtext="Initializing audio analyzers..."
+                />
+              }
+            >
               <AudioTestBench />
             </Suspense>
           </section>
@@ -1268,7 +1405,10 @@ export default function App({
           if (authReturnUrl) {
             const { view, songId } = parseRouteFromPath(authReturnUrl, availableExercises)
             setActiveView(view)
-            if (songId) setSelectedSongId(songId)
+            if (songId) {
+              setSelectedSongId(songId)
+              syncInstrumentForSongId(songId)
+            }
           }
           void loadBackendData()
         }}

@@ -201,7 +201,7 @@ export function ProgressDashboardPage({
 
       data-testid="progress-dashboard-page"
 
-      className="min-h-screen w-full bg-[#F8F8F6] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 font-sans transition-colors"
+      className="min-h-screen w-full overflow-x-clip bg-[#F8F8F6] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 font-sans transition-colors"
 
     >
 
@@ -342,7 +342,7 @@ export function ProgressDashboardPage({
 
                     isSelected
 
-                      ? 'text-zinc-950'
+                      ? 'text-zinc-950 dark:text-amber-100 bg-amber-500/15 dark:bg-amber-500/15'
 
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
 
@@ -353,8 +353,8 @@ export function ProgressDashboardPage({
                   {isSelected && (
                     <motion.span
                       layoutId="progress-instrument-filter"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute inset-0 rounded-md bg-amber-500 shadow-xs"
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-md bg-amber-500/20 dark:bg-amber-500/25 border border-amber-500/80 shadow-xs"
                       aria-hidden="true"
                     />
                   )}
@@ -605,7 +605,7 @@ export function ProgressDashboardPage({
 
               <motion.div
 
-                key={rec.id}
+                key={`${rec.id}-${idx}`}
 
                 data-testid={`recommendation-card-${idx + 1}`}
 
@@ -849,11 +849,11 @@ export function ProgressDashboardPage({
 
         {/* 3. LONGITUDINAL IMPROVEMENT & CUSUM CHANGE-POINT CHART */}
 
-        <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-6 shadow-xs space-y-5">
+        <section className="min-w-0 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-4 sm:p-6 shadow-xs space-y-5">
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
 
-            <div>
+            <div className="min-w-0">
 
               <span className="text-xs font-mono uppercase tracking-widest text-amber-600 dark:text-amber-500 font-semibold">
 
@@ -869,7 +869,7 @@ export function ProgressDashboardPage({
 
             </div>
 
-            <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#F8F8F6] dark:bg-[#09090B] p-1 text-xs font-mono self-start sm:self-auto">
+            <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#F8F8F6] dark:bg-[#09090B] p-1 text-xs font-mono self-start sm:self-auto">
 
               {([
                 { id: 'latency', label: 'Transition Latency (ms)' },
@@ -889,7 +889,7 @@ export function ProgressDashboardPage({
 
                     isSelected
 
-                      ? 'text-zinc-950'
+                      ? 'text-zinc-950 dark:text-amber-100 bg-amber-500/15 dark:bg-amber-500/15'
 
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
 
@@ -900,8 +900,8 @@ export function ProgressDashboardPage({
                   {isSelected && (
                     <motion.span
                       layoutId="progress-metric-tab"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute inset-0 rounded-md bg-amber-500 shadow-xs"
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-md bg-amber-500/20 dark:bg-amber-500/25 border border-amber-500/80 shadow-xs"
                       aria-hidden="true"
                     />
                   )}
@@ -918,9 +918,9 @@ export function ProgressDashboardPage({
 
           {/* Interactive SVG Longitudinal Chart */}
 
-          <div className="w-full overflow-x-auto">
+          <div className="w-full max-w-full min-w-0 overflow-x-auto">
 
-            <svg viewBox="0 0 800 230" className="w-full min-w-[620px] h-56 overflow-visible">
+            <svg viewBox="0 0 800 230" className="w-full min-w-[460px] sm:min-w-[620px] h-56 overflow-visible">
 
               {/* Horizontal reference lines */}
 
@@ -1250,11 +1250,11 @@ export function ProgressDashboardPage({
 
             <div className="divide-y divide-zinc-200 dark:divide-zinc-800 font-mono text-xs">
 
-              {recommendations.map((rec) => (
+              {recommendations.map((rec, idx) => (
 
                 <div
 
-                  key={rec.id}
+                  key={`${rec.id}-row-${idx}`}
 
                   className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors"
 

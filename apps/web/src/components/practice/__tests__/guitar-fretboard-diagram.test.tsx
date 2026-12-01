@@ -223,4 +223,52 @@ describe('GuitarFretboardDiagram Component Rendering', () => {
     const inlays = container.querySelectorAll('[data-testid="fret-inlay"]')
     expect(inlays.length).toBeGreaterThanOrEqual(1)
   })
+
+  it('gives higher baseFret labels enough left SVG margin to avoid clipping', () => {
+    const fSharpShape: GuitarTabVoicing = {
+      frets: [6, 8, 8, 7, 6, 6],
+      fingering: '1-3-4-2-1-1',
+      fingers: [1, 3, 4, 2, 1, 1],
+      baseFret: 6,
+      barreFret: 6,
+      strings: 'E-A-D-G-B-e',
+    }
+
+    const { container } = render(<GuitarFretboardDiagram chordName="Bbm" guitarTab={fSharpShape} />)
+
+    const baseLabel = screen.getByText('6fr')
+    const xPos = Number(baseLabel.getAttribute('x') ?? '0')
+    const firstStringLine = container.querySelector('line[y1="12"][y2="92"]')
+    const firstStringX = Number(firstStringLine?.getAttribute('x1') ?? '0')
+    expect(xPos).toBeGreaterThanOrEqual(20)
+    expect(firstStringX).toBeGreaterThanOrEqual(28)
+  })
+
+  it('renders multi-note-per-string scale box diagrams without bogus chord fingerings', () => {
+    const fSharpMajorScale: GuitarTabVoicing = {
+      frets: [],
+      fingering: '',
+      baseFret: 1,
+      strings: 'E A D G B E',
+      positionLabel: '2nd-Fret Major Box · F# Root',
+      scaleNotes: [
+        { stringIndex: 0, fret: 2, isRoot: true },
+        { stringIndex: 0, fret: 4, isRoot: false },
+        { stringIndex: 1, fret: 1, isRoot: false },
+        { stringIndex: 1, fret: 2, isRoot: false },
+        { stringIndex: 1, fret: 4, isRoot: false },
+        { stringIndex: 2, fret: 4, isRoot: true },
+      ],
+    }
+
+    const { container } = render(
+      <GuitarFretboardDiagram chordName="F# Major (Ionian)" guitarTab={fSharpMajorScale} />
+    )
+
+    expect(screen.queryByText(/Fingering:/i)).toBeNull()
+    expect(screen.getByText(/2nd-Fret Major Box/i)).toBeDefined()
+    expect(container.querySelectorAll('[data-testid="scale-root-dot"]').length).toBe(2)
+    expect(container.querySelectorAll('[data-testid="scale-note-dot"]').length).toBe(4)
+  })
 })
+

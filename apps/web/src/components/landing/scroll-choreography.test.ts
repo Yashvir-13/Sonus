@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  ACT_OPACITY_WINDOWS,
   LANDING_ACT_WAYPOINTS,
   LANDING_SNAP_RATIOS,
   clampProgress,
+  resolveActOpacity,
   resolveActiveActIndex,
   computePointerParallax,
   computeForegroundParallax,
@@ -72,3 +74,26 @@ test('resolves exact pixel scroll offset for waypoint jumps', () => {
   assert.equal(resolveScrollTargetTop(0, 4500, 900, 0.5), 1800)
   assert.equal(resolveScrollTargetTop(100, 900, 900, 0.5), 100)
 })
+
+test('maintains continuous visible act opacity with zero blank scroll zones', () => {
+  assert.equal(ACT_OPACITY_WINDOWS.length, LANDING_ACT_WAYPOINTS.length)
+
+  for (let step = 0; step <= 100; step++) {
+    const p = step / 100
+    const opacities = ACT_OPACITY_WINDOWS.map((_, idx) => resolveActOpacity(idx, p))
+    const maxOpacity = Math.max(...opacities)
+    assert.ok(maxOpacity >= 0.25, `Blank scroll zone detected at p=${p}: opacities=${opacities.join(',')}`)
+
+    const activeIdx = resolveActiveActIndex(p)
+    assert.ok(
+      opacities[activeIdx]! > 0,
+      `Active rail index ${activeIdx} is invisible (opacity 0) at p=${p}`
+    )
+  }
+
+  for (let idx = 0; idx < LANDING_SNAP_RATIOS.length; idx++) {
+    const snapP = LANDING_SNAP_RATIOS[idx]!
+    assert.equal(resolveActOpacity(idx, snapP), 1, `Act ${idx + 1} must reach full opacity at snap ${snapP}`)
+  }
+})
+

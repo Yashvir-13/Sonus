@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import type { GuitarTabVoicing, PianoVoicing } from '@/lib/music/chord-voicings'
+import { shouldPreferFlats } from '@/lib/music/instrument-lens'
 import { GuitarFretboardDiagram } from './guitar-fretboard-diagram'
 import { PianoKeyboardDiagram } from './piano-keyboard-diagram'
 import { GrandStaffDiagram } from './grand-staff-diagram'
@@ -11,6 +12,8 @@ export interface ActiveVoicingDisplayProps {
   instrument: 'guitar' | 'piano'
   /** Human-readable chord name (e.g. 'C Major', 'Bm', 'G7') */
   chordName?: string
+  /** Optional song key signature (e.g. 'C Minor', 'F Major') to guide flat/sharp key labels */
+  keySignature?: string
   /** Guitar tab voicing data model (frets, fingering, barre, baseFret) */
   guitarTab?: GuitarTabVoicing
   /** Piano voicing data model (LH/RH notes and MIDI pitches) */
@@ -30,6 +33,7 @@ export interface ActiveVoicingDisplayProps {
 export const ActiveVoicingDisplay = React.memo(function ActiveVoicingDisplay({
   instrument,
   chordName = '',
+  keySignature,
   guitarTab,
   pianoVoicing,
   activePitches,
@@ -39,6 +43,15 @@ export const ActiveVoicingDisplay = React.memo(function ActiveVoicingDisplay({
   className = '',
 }: ActiveVoicingDisplayProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<PianoViewMode>(defaultViewMode)
+
+  const preferFlats = useMemo(() => {
+    const noteNames = [...(pianoVoicing?.lhNotes ?? []), ...(pianoVoicing?.rhNotes ?? [])]
+    const hasExplicitFlats = noteNames.some((n) => /^[A-Ga-g]b\d*/.test(n))
+    const hasExplicitSharps = noteNames.some((n) => /^[A-Ga-g]#\d*/.test(n))
+    if (hasExplicitFlats && !hasExplicitSharps) return true
+    if (hasExplicitSharps && !hasExplicitFlats) return false
+    return shouldPreferFlats(chordName) || shouldPreferFlats(keySignature)
+  }, [pianoVoicing, chordName, keySignature])
 
   // 1. Resolve piano pitches & hands unconditionally (Rules of Hooks)
   const resolvedLhPitches = useMemo(() => {
@@ -62,6 +75,18 @@ export const ActiveVoicingDisplay = React.memo(function ActiveVoicingDisplay({
       ? activePitches.filter((p) => p !== Math.min(...activePitches))
       : activePitches
   }, [pianoVoicing, activePitches])
+
+  const [keyboardStartMidi, keyboardEndMidi] = useMemo(() => {
+    const allNotes = [...resolvedLhPitches, ...resolvedRhPitches, ...(activePitches ?? [])].filter(
+      (n) => Number.isFinite(n)
+    )
+    if (allNotes.length === 0) return [48, 72] as const
+    const minNote = Math.min(...allNotes)
+    const maxNote = Math.max(...allNotes)
+    const start = minNote < 48 ? Math.max(24, Math.floor(minNote / 12) * 12) : 48
+    const end = maxNote > 72 ? Math.min(96, Math.ceil(maxNote / 12) * 12) : 72
+    return [start, Math.max(start + 24, end)] as const
+  }, [resolvedLhPitches, resolvedRhPitches, activePitches])
 
   // 2. Guitar Mode: Strictly render guitar fretboard with ZERO piano leakage
   if (instrument === 'guitar') {
@@ -155,6 +180,7 @@ export const ActiveVoicingDisplay = React.memo(function ActiveVoicingDisplay({
           <div className="w-full flex justify-center py-0.5">
             <GrandStaffDiagram
               chordName={chordName}
+              preferFlats={preferFlats}
               lhPitches={resolvedLhPitches}
               rhPitches={resolvedRhPitches}
               activePitches={activePitches}
@@ -167,11 +193,15 @@ export const ActiveVoicingDisplay = React.memo(function ActiveVoicingDisplay({
         {(viewMode === 'both' || viewMode === 'keyboard') && (
           <div className="w-full flex justify-center py-0.5">
             <PianoKeyboardDiagram
+              chordName={chordName}
+              preferFlats={preferFlats}
               lhPitches={resolvedLhPitches}
               rhPitches={resolvedRhPitches}
               activePitches={activePitches}
+              startMidi={keyboardStartMidi}
+              endMidi={keyboardEndMidi}
               onKeyClick={onKeyClick}
-              className="w-full max-w-[340px]"
+              className="w-full max-w-[360px]"
             />
           </div>
         )}

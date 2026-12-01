@@ -123,4 +123,14 @@ describe('PianoKeyboardDiagram', () => {
     const allKeys = screen.getAllByRole('button')
     expect(allKeys.length).toBe(13)
   })
+
+  it('spells black keys with flats (Eb3/Eb4) when chordName or preferFlats indicates flat harmony', () => {
+    const { container } = render(
+      <PianoKeyboardDiagram chordName="Cm" lhPitches={[48, 51]} rhPitches={[60, 63, 67]} />
+    )
+    const eb3 = container.querySelector('[data-midi="51"]')
+    const eb4 = container.querySelector('[data-midi="63"]')
+    expect(eb3?.getAttribute('aria-label')).toBe('Eb3')
+    expect(eb4?.getAttribute('aria-label')).toBe('Eb4')
+  })
 })

@@ -5,7 +5,13 @@
  * and extended chord voicings for guitar and piano.
  */
 
-import { resolveChordVoicing, type GuitarTabVoicing, type PianoVoicing } from './chord-voicings'
+import { Chord, Note, Scale } from 'tonal'
+import {
+  resolveChordVoicing,
+  type GuitarScalePositionNote,
+  type GuitarTabVoicing,
+  type PianoVoicing,
+} from './chord-voicings'
 
 export type TheoryCategory = 'triads' | 'sevenths' | 'extended' | 'scales'
 
@@ -62,12 +68,108 @@ const SEMITONE_MAP: Record<string, number> = {
   B: 11,
 }
 
-const CHROMATIC_SCALE = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
+const FLAT_KEY_ROOTS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'])
+const CHROMATIC_SHARP_SCALE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+const CHROMATIC_FLAT_SCALE = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
+const GUITAR_OPEN_MIDI = [40, 45, 50, 55, 59, 64] as const
+
+const TONAL_SCALE_NAME_MAP: Record<string, string> = {
+  'Major (Ionian)': 'major',
+  Dorian: 'dorian',
+  Phrygian: 'phrygian',
+  Lydian: 'lydian',
+  Mixolydian: 'mixolydian',
+  'Natural Minor (Aeolian)': 'aeolian',
+  'Minor Pentatonic': 'minor pentatonic',
+  'Major Pentatonic': 'major pentatonic',
+  'Blues Scale': 'blues',
+  'Harmonic Minor': 'harmonic minor',
+  'Whole Tone': 'whole tone',
+  Chromatic: 'chromatic',
+}
+
+function simplifyExtremeAccidentals(note: string): string {
+  return note.includes('##') || note.includes('bb') ? Note.simplify(note) : note
+}
 
 export function getNoteByInterval(root: string, semitones: number): string {
   const rootIdx = SEMITONE_MAP[root] ?? 0
   const targetIdx = (rootIdx + semitones) % 12
-  return CHROMATIC_SCALE[targetIdx]!
+  const table = FLAT_KEY_ROOTS.has(root) ? CHROMATIC_FLAT_SCALE : CHROMATIC_SHARP_SCALE
+  return table[targetIdx]!
+}
+
+function resolvePatternNotes(root: TheoryRoot, tmpl: PatternTemplate): string[] {
+  const rootIdx = SEMITONE_MAP[root] ?? 0
+  if (tmpl.category === 'scales') {
+    if (tmpl.name === 'Chromatic') {
+      return tmpl.semitones.map((st) => getNoteByInterval(root, st))
+    }
+    const tonalScaleName = TONAL_SCALE_NAME_MAP[tmpl.name]
+    if (tonalScaleName) {
+      const notes = Scale.get(`${root} ${tonalScaleName}`).notes
+      if (notes.length === tmpl.semitones.length) {
+        return notes.map(simplifyExtremeAccidentals)
+      }
+    }
+    return tmpl.semitones.map((st) => getNoteByInterval(root, st))
+  }
+
+  const chordQuery = `${root}${tmpl.symbol || 'M'}`
+  const chordNotes = Chord.get(chordQuery).notes
+  if (chordNotes.length > 0) {
+    return chordNotes.map(simplifyExtremeAccidentals)
+  }
+
+  return tmpl.semitones.map((st) => {
+    const idx = (rootIdx + st) % 12
+    const table = FLAT_KEY_ROOTS.has(root) ? CHROMATIC_FLAT_SCALE : CHROMATIC_SHARP_SCALE
+    return table[idx]!
+  })
+}
+
+function buildGuitarScaleVoicing(
+  root: TheoryRoot,
+  semitones: number[],
+  scaleName: string
+): GuitarTabVoicing {
+  const rootPc = SEMITONE_MAP[root] ?? 0
+  const scalePcs = new Set(semitones.map((st) => (rootPc + st) % 12))
+  const rootFret6 = (rootPc - 4 + 12) % 12
+
+  const windowStart = rootFret6 === 0 ? 0 : Math.max(1, rootFret6 - 1)
+  const windowEnd = rootFret6 === 0 ? 4 : windowStart + 3
+
+  const scaleNotes: GuitarScalePositionNote[] = []
+  GUITAR_OPEN_MIDI.forEach((openMidi, stringIndex) => {
+    for (let fret = windowStart; fret <= windowEnd; fret++) {
+      const pc = (openMidi + fret) % 12
+      if (scalePcs.has(pc)) {
+        scaleNotes.push({
+          stringIndex,
+          fret,
+          isRoot: pc === rootPc,
+        })
+      }
+    }
+  })
+
+  const posFrets = scaleNotes.filter((n) => n.fret > 0).map((n) => n.fret)
+  const minPos = posFrets.length > 0 ? Math.min(...posFrets) : 1
+  const baseFret = rootFret6 === 0 || minPos <= 1 ? 1 : minPos
+  const spanLabel =
+    windowStart === 0
+      ? `Open–4th Fret Box · ${root} Root`
+      : `Frets ${baseFret}–${baseFret + 3} Box · ${root} Root`
+
+  return {
+    frets: [],
+    fingering: '',
+    strings: 'E A D G B E',
+    baseFret,
+    scaleNotes,
+    positionLabel: `${scaleName} · ${spanLabel}`,
+  }
 }
 
 export interface PatternTemplate {
@@ -458,48 +560,59 @@ export const PATTERN_TEMPLATES: PatternTemplate[] = [
  */
 export function buildTheoryEntry(root: TheoryRoot, tmpl: PatternTemplate): TheoryEntry {
   const rootMidi = 60 + (SEMITONE_MAP[root] ?? 0) // Middle C base
-  const bassMidi = rootMidi - 12
+  const notes = resolvePatternNotes(root, tmpl)
 
-  const notes = tmpl.semitones.map((st) => getNoteByInterval(root, st))
-  const pianoMidi = tmpl.semitones.map((st) => rootMidi + st)
+  const rawScaleMidi = tmpl.semitones.map((st) => rootMidi + st)
+  // Keep linear scales inside the C3-C5 keyboard display range (48..72) whenever possible
+  const scaleShiftedMidi =
+    tmpl.category === 'scales' && Math.max(...rawScaleMidi) > 72
+      ? rawScaleMidi.map((m) => m - 12)
+      : rawScaleMidi
 
-  // Split into left hand bass and right hand cluster
-  const lhPitches = [bassMidi]
-  const rhPitches = pianoMidi.map((m) => (m < 58 ? m + 12 : m))
+  const bassMidi = tmpl.category === 'scales' ? scaleShiftedMidi[0]! : rootMidi - 12
+  const pianoMidi = scaleShiftedMidi
 
-  // Calculate guitar fret coordinates adjusted for root transpose
-  const rootShift = (SEMITONE_MAP[root] ?? 0) - (SEMITONE_MAP['C'] ?? 0)
-  const frets = tmpl.guitarOffsets.map((f) => {
-    if (f === null) return null
-    if (f === 0) return (f + (rootShift > 0 ? rootShift : 0)) % 12
-    const shifted = f + rootShift
-    return shifted >= 0 ? shifted : shifted + 12
-  })
-
-  const minPositiveFret = frets.reduce<number>((min, f) => {
-    if (f !== null && f > 0) return Math.min(min, f)
-    return min
-  }, 99)
-  const baseFret = minPositiveFret <= 3 || minPositiveFret === 99 ? 1 : minPositiveFret
+  // Split into left hand bass and right hand cluster (single-line highlight for scales)
+  const lhPitches = tmpl.category === 'scales' ? [] : [bassMidi]
+  const rhPitches =
+    tmpl.category === 'scales'
+      ? pianoMidi
+      : pianoMidi.map((m) => (m < 58 ? m + 12 : m))
 
   const symbol = tmpl.symbol ? `${root}${tmpl.symbol}` : `${root} ${tmpl.name}`
   const chordSymbol = tmpl.symbol ? `${root}${tmpl.symbol}` : root
 
-  let guitarVoicing: GuitarTabVoicing = {
-    frets,
-    fingering: tmpl.guitarFingering,
-    strings: 'E A D G B E',
-    baseFret,
-  }
-
+  let guitarVoicing: GuitarTabVoicing
   let pianoVoicing: PianoVoicing = {
-    lhNotes: [getNoteByInterval(root, 0)],
+    lhNotes: tmpl.category === 'scales' ? [] : [getNoteByInterval(root, 0)],
     rhNotes: notes,
     lhPitches,
     rhPitches,
   }
 
-  if (tmpl.category !== 'scales') {
+  if (tmpl.category === 'scales') {
+    guitarVoicing = buildGuitarScaleVoicing(root, tmpl.semitones, tmpl.name)
+  } else {
+    // Calculate chord fallback coordinates adjusted for root transpose
+    const rootShift = (SEMITONE_MAP[root] ?? 0) - (SEMITONE_MAP['C'] ?? 0)
+    const fallbackFrets = tmpl.guitarOffsets.map((f) => {
+      if (f === null) return null
+      if (f === 0) return (f + (rootShift > 0 ? rootShift : 0)) % 12
+      const shifted = f + rootShift
+      return shifted >= 0 ? shifted : shifted + 12
+    })
+    const minPosFret = fallbackFrets.reduce<number>(
+      (min, f) => (f !== null && f > 0 ? Math.min(min, f) : min),
+      99
+    )
+    const fallbackBaseFret = minPosFret <= 3 || minPosFret === 99 ? 1 : minPosFret
+    guitarVoicing = {
+      frets: fallbackFrets,
+      fingering: tmpl.guitarFingering,
+      strings: 'E A D G B E',
+      baseFret: fallbackBaseFret,
+    }
+
     try {
       const standardVoicing = resolveChordVoicing(chordSymbol)
       if (standardVoicing?.guitarTab && standardVoicing.guitarTab.frets.some((f) => f !== null)) {

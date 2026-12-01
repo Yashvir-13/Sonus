@@ -2,6 +2,12 @@ import { MusicalChord } from './musical-chord'
 
 export { MusicalChord }
 
+export type GuitarScalePositionNote = {
+  stringIndex: number // 0 (low E2) .. 5 (high e4)
+  fret: number
+  isRoot?: boolean
+}
+
 export type GuitarTabVoicing = {
   frets: (number | null)[] // [E2, A2, D3, G3, B3, E4]
   fingering: string
@@ -9,6 +15,8 @@ export type GuitarTabVoicing = {
   barreFret?: number
   baseFret?: number
   strings: string
+  scaleNotes?: GuitarScalePositionNote[]
+  positionLabel?: string
 }
 
 /**

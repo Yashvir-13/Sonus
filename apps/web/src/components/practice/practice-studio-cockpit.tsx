@@ -84,6 +84,10 @@ import {
 
   Loader2,
 
+  ChevronLeft,
+
+  ChevronRight,
+
 } from 'lucide-react'
 import { AudioProcessingHud } from '@/components/ui/loading-screen'
 
@@ -474,6 +478,7 @@ export function PracticeStudioCockpit({
   }, [initialHabits])
 
   const audioEngineRef = useRef<PracticeAudioEngine | null>(null)
+  const measureStripRef = useRef<HTMLDivElement | null>(null)
 
   const [livePitchResult, setLivePitchResult] = useState<PitchDetectionResult | null>(null)
 
@@ -617,6 +622,19 @@ export function PracticeStudioCockpit({
   const currentMeasureIdxRef = useRef(currentMeasureIdx)
   const flowingProgressionRef = useRef(flowingProgression)
   const beatsPerMeasureRef = useRef(beatsPerMeasure)
+
+  useEffect(() => {
+    const container = measureStripRef.current
+    if (!container) return
+    const activeBtn = container.querySelector('[data-measure-active="true"]')
+    if (activeBtn && typeof (activeBtn as HTMLElement).scrollIntoView === 'function') {
+      ;(activeBtn as HTMLElement).scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+        inline: 'center',
+      })
+    }
+  }, [currentMeasureIdx, selectedSong.id])
 
   useEffect(() => {
     activeChordRef.current = activeChord
@@ -2287,17 +2305,39 @@ export function PracticeStudioCockpit({
 
         {/* Interactive Measure Progression & Feedback Strip */}
 
-        <div className="w-full py-2 bg-white dark:bg-[#111114] border-t border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between text-xs font-mono z-20 shrink-0 gap-4">
+        <div className="w-full py-2 bg-white dark:bg-[#111114] border-t border-zinc-200 dark:border-zinc-800 px-3 sm:px-6 flex items-center justify-between text-xs font-mono z-20 shrink-0 gap-2 sm:gap-4">
 
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none flex-1 min-w-0 pr-2">
+          <span className="hidden md:inline text-zinc-500 uppercase text-[10px] tracking-wider font-semibold shrink-0">
 
-            <span className="text-zinc-500 uppercase text-[10px] tracking-wider font-semibold shrink-0">
+            BARS:
 
-              CLICK ANY BAR TO JUMP:
+          </span>
 
-            </span>
+          <div className="relative flex-1 min-w-0 flex items-center gap-1">
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <button
+
+              type="button"
+
+              aria-label="Scroll bars left"
+
+              onClick={() => measureStripRef.current?.scrollBy({ left: -200, behavior: 'smooth' })}
+
+              className="hidden sm:inline-flex p-1 rounded border border-zinc-200 dark:border-zinc-800 bg-[#F8F8F6] dark:bg-[#18181C] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 shrink-0 cursor-pointer"
+
+            >
+
+              <ChevronLeft className="size-3.5" />
+
+            </button>
+
+            <div
+
+              ref={measureStripRef}
+
+              className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 min-w-0 py-0.5 [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-18px),transparent)]"
+
+            >
 
               {flowingProgression.map((chord, idx) => {
 
@@ -2384,6 +2424,22 @@ export function PracticeStudioCockpit({
               })}
 
             </div>
+
+            <button
+
+              type="button"
+
+              aria-label="Scroll bars right"
+
+              onClick={() => measureStripRef.current?.scrollBy({ left: 200, behavior: 'smooth' })}
+
+              className="inline-flex p-1 rounded border border-zinc-200 dark:border-zinc-800 bg-[#F8F8F6] dark:bg-[#18181C] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 shrink-0 cursor-pointer"
+
+            >
+
+              <ChevronRight className="size-3.5" />
+
+            </button>
 
           </div>
 
@@ -2481,6 +2537,8 @@ export function PracticeStudioCockpit({
 
                 chordName={activeChord.chordName}
 
+                keySignature={selectedSong.progression?.key}
+
                 guitarTab={activeChord.guitarTab}
 
                 pianoVoicing={activeChord.pianoVoicing}
@@ -2532,6 +2590,8 @@ export function PracticeStudioCockpit({
                 instrument={instrument}
 
                 chordName={nextChord.chordName}
+
+                keySignature={selectedSong.progression?.key}
 
                 guitarTab={nextChord.guitarTab}
 
@@ -3001,18 +3061,18 @@ export function PracticeStudioCockpit({
 
             ) : (
 
-              <div className="px-3 py-2 rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
+              <div className="px-3 py-2 rounded-lg bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs">
 
-                <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400 truncate">
+                <div className="flex items-start sm:items-center gap-2 text-zinc-600 dark:text-zinc-400 min-w-0 flex-1">
 
-                  <CheckCircle2 className="size-3.5 text-amber-500 shrink-0" />
+                  <CheckCircle2 className="size-3.5 text-amber-500 shrink-0 mt-0.5 sm:mt-0" />
 
-                  <span className="truncate">
+                  <span className="leading-snug">
 
                     {activeHabits[0] ? (
                       <>Focus Habit: <b>{activeHabits[0].trigger_context}</b></>
                     ) : (
-                      <>Ready to listen — press <b>Record Take</b> to evaluate your timing and chord voicing</>
+                      <>Ready — press <b>Record Take</b> to evaluate timing and voicing</>
                     )}
 
                   </span>

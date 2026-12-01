@@ -92,6 +92,47 @@ export const LANDING_ACT_WAYPOINTS: readonly LandingActWaypoint[] = [
 
 export const LANDING_SNAP_RATIOS: readonly number[] = LANDING_ACT_WAYPOINTS.map((wp) => wp.ratio)
 
+export type ActOpacityWindow = {
+  fadeInStart: number
+  fadeInEnd: number
+  fadeOutStart?: number
+  fadeOutEnd?: number
+}
+
+/**
+ * Overlapping crossfade windows tuned to match resolveActiveActIndex boundaries
+ * (0.13, 0.34, 0.57, 0.80) so no scroll position ever produces a blank stage.
+ */
+export const ACT_OPACITY_WINDOWS: readonly ActOpacityWindow[] = [
+  { fadeInStart: 0, fadeInEnd: 0, fadeOutStart: 0.09, fadeOutEnd: 0.135 },
+  { fadeInStart: 0.105, fadeInEnd: 0.14, fadeOutStart: 0.30, fadeOutEnd: 0.345 },
+  { fadeInStart: 0.315, fadeInEnd: 0.35, fadeOutStart: 0.525, fadeOutEnd: 0.57 },
+  { fadeInStart: 0.54, fadeInEnd: 0.575, fadeOutStart: 0.75, fadeOutEnd: 0.795 },
+  { fadeInStart: 0.765, fadeInEnd: 0.80 },
+]
+
+export function resolveActOpacity(actIndex: number, progress: number): number {
+  const win = ACT_OPACITY_WINDOWS[actIndex]
+  if (!win) return 0
+  const p = clampProgress(progress)
+
+  let inFactor = 1
+  if (win.fadeInEnd > win.fadeInStart) {
+    if (p <= win.fadeInStart) return 0
+    inFactor = Math.min(1, (p - win.fadeInStart) / (win.fadeInEnd - win.fadeInStart))
+  }
+
+  let outFactor = 1
+  if (win.fadeOutStart !== undefined && win.fadeOutEnd !== undefined && win.fadeOutEnd > win.fadeOutStart) {
+    if (p >= win.fadeOutEnd) return 0
+    if (p > win.fadeOutStart) {
+      outFactor = 1 - (p - win.fadeOutStart) / (win.fadeOutEnd - win.fadeOutStart)
+    }
+  }
+
+  return Math.max(0, Math.min(1, Math.min(inFactor, outFactor)))
+}
+
 export function clampProgress(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.max(0, Math.min(1, value))

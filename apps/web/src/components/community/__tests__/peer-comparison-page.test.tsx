@@ -195,4 +195,28 @@ describe('PeerComparisonPage — Percentile Distributions & Piece Leaderboards',
       expect(screen.getByTestId('leaderboard-empty-state')).toBeDefined()
     })
   })
+
+  it('uses singular grammar for 1 Active Musician and consistent Knockin Cadence option title', async () => {
+    mockedFetchBenchmarks.mockResolvedValueOnce({
+      is_baseline_fallback: true,
+      baseline_label: 'Simulated Reference Baseline',
+      cohort_size: 1,
+      total_completed_sessions: 1,
+      min_cohort_sessions: 10,
+      distributions: {
+        timing_ms: { median: null, top_10_pct: null, p25: null, p75: null, user_percentile: null },
+        voicing_pct: { median: null, top_10_pct: null, p25: null, p75: null, user_percentile: null },
+        accuracy_pct: { median: null, top_10_pct: null, p25: null, p75: null, user_percentile: null },
+      },
+      leaderboard: [],
+    })
+
+    render(<PeerComparisonPage isSignedIn={false} onPracticePiece={vi.fn()} />)
+
+    await waitFor(() => {
+      expect(screen.getByText(/1 Active Musician \(1\/10 Verified Take\)/i)).toBeDefined()
+    })
+    expect(screen.queryByText(/1 Active Musicians/i)).toBeNull()
+    expect(screen.getByRole('option', { name: "Knockin' Cadence" })).toBeDefined()
+  })
 })

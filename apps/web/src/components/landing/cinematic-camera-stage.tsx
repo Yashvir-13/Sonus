@@ -19,6 +19,7 @@ import type { ExerciseDto } from '@/api/sessions'
 import { VolumetricSmokeCanvas } from './volumetric-smoke-canvas'
 import { EngravedScoreSheet } from './engraved-score-sheet'
 import {
+  ACT_OPACITY_WINDOWS,
   LANDING_ACT_WAYPOINTS,
   LANDING_SNAP_RATIOS,
   resolveActiveActIndex,
@@ -79,6 +80,8 @@ export function CinematicCameraStage({
 
   const prefersReduced = useReducedMotion()
   const audioRef = useRef<PracticeAudioEngine | null>(null)
+  const scrollTriggerRef = useRef<ScrollTrigger | null>(null)
+  const suppressSnapUntilRef = useRef<number>(0)
 
   const [scrollProgressValue, setScrollProgressValue] = useState(0)
   const [activeMovementIdx, setActiveMovementIdx] = useState(0)
@@ -107,14 +110,23 @@ export function CinematicCameraStage({
   const jumpToRatio = useCallback(
     (ratio: number) => {
       if (!containerRef.current) return
-      const rect = containerRef.current.getBoundingClientRect()
-      const containerTop = window.scrollY + rect.top
-      const targetY = resolveScrollTargetTop(
-        containerTop,
-        containerRef.current.offsetHeight,
-        window.innerHeight,
-        ratio
-      )
+      suppressSnapUntilRef.current = Date.now() + 750
+      const activeSt = scrollTriggerRef.current
+      const clamped = Math.max(0, Math.min(1, ratio))
+      const targetY =
+        activeSt && Number.isFinite(activeSt.start) && Number.isFinite(activeSt.end) && activeSt.end > activeSt.start
+          ? Math.round(activeSt.start + (activeSt.end - activeSt.start) * clamped)
+          : resolveScrollTargetTop(
+              window.scrollY + containerRef.current.getBoundingClientRect().top,
+              containerRef.current.offsetHeight,
+              window.innerHeight,
+              clamped
+            )
+
+      // Update indicator immediately so click feedback never lags behind smooth scroll
+      const nextActIdx = resolveActiveActIndex(clamped)
+      setActiveMovementIdx(nextActIdx)
+
       if (onScrollToY) {
         onScrollToY(targetY)
       } else {
@@ -177,11 +189,23 @@ export function CinematicCameraStage({
           trigger: containerRef.current,
           start: 'top top',
           end: 'bottom bottom',
-          scrub: 0.45,
+          scrub: 0.12,
           snap: {
-            snapTo: [...LANDING_SNAP_RATIOS],
+            snapTo: (value: number) => {
+              if (Date.now() < suppressSnapUntilRef.current) return value
+              let closest = LANDING_SNAP_RATIOS[0] ?? 0
+              let minDiff = Math.abs(value - closest)
+              for (const candidate of LANDING_SNAP_RATIOS) {
+                const diff = Math.abs(value - candidate)
+                if (diff < minDiff) {
+                  minDiff = diff
+                  closest = candidate
+                }
+              }
+              return closest
+            },
             directional: false,
-            duration: { min: 0.2, max: 0.45 },
+            duration: { min: 0.18, max: 0.4 },
             delay: 0.18,
             ease: 'power2.inOut',
           },
@@ -193,6 +217,7 @@ export function CinematicCameraStage({
           },
         },
       })
+      scrollTriggerRef.current = tl.scrollTrigger ?? null
 
       // Anchor timeline duration at strictly 1.0
       tl.set({}, {}, 1.0)
@@ -247,20 +272,45 @@ export function CinematicCameraStage({
           0.68
         )
 
-      // Crisp Engraved Score opens smoothly over the piano desk as Act 3 arrives
+      const [w1, w2, w3, w4, w5] = ACT_OPACITY_WINDOWS
+
+      // Crisp Engraved Score opens smoothly with Act 3 inside w3 window
       tl.to(
         act3ScoreRef.current,
-        { opacity: 1, scale: 1, y: 0, duration: 0.1, ease: 'power2.out' },
-        0.35
+        {
+          opacity: 1,
+          scale: 1,
+          y: 0,
+          duration: w3!.fadeInEnd - w3!.fadeInStart,
+          ease: 'none',
+        },
+        w3!.fadeInStart
       ).to(
         act3ScoreRef.current,
-        { opacity: 0, scale: 0.96, y: -12, duration: 0.08, ease: 'power1.in' },
-        0.51
+        {
+          opacity: 0,
+          scale: 0.96,
+          y: -12,
+          duration: (w3!.fadeOutEnd ?? 0.6) - (w3!.fadeOutStart ?? 0.52),
+          ease: 'none',
+        },
+        w3!.fadeOutStart ?? 0.52
       )
 
       // World-space metronome tempo ring sharpens during Act 4 pan onto right corner
-      tl.to(worldMetronomePinRef.current, { opacity: 0.96, duration: 0.14, ease: 'power2.out' }, 0.56)
-        .to(worldMetronomePinRef.current, { opacity: 0, duration: 0.1, ease: 'power1.in' }, 0.76)
+      tl.to(
+        worldMetronomePinRef.current,
+        { opacity: 0.96, duration: w4!.fadeInEnd - w4!.fadeInStart, ease: 'none' },
+        w4!.fadeInStart
+      ).to(
+        worldMetronomePinRef.current,
+        {
+          opacity: 0,
+          duration: (w4!.fadeOutEnd ?? 0.83) - (w4!.fadeOutStart ?? 0.75),
+          ease: 'none',
+        },
+        w4!.fadeOutStart ?? 0.75
+      )
 
       // Spotlight & Vignette focus intensifies smoothly on Act 3 sheet music zoom
       tl.to(spotlightVignetteRef.current, { opacity: wp2.spotlightOpacity, duration: 0.22 }, 0)
@@ -279,79 +329,151 @@ export function CinematicCameraStage({
         0.45
       )
 
-      // ACT 1 EXIT (0.01 -> 0.11) with restrained kinetic wordmark expansion
+      // ACT 1 EXIT (0.08 -> 0.16) overlapping Act 2 entrance (zero blank gap)
       tl.to(
         wordmarkRef.current,
-        { letterSpacing: '0.16em', ease: 'power1.in', duration: 0.1 },
-        0.01
-      ).to(
-        act1Ref.current,
         {
-          scale: 1.32,
-          y: -28,
-          opacity: 0,
-          ease: 'power2.in',
-          duration: 0.1,
+          letterSpacing: '0.16em',
+          ease: 'power1.in',
+          duration: (w1!.fadeOutEnd ?? 0.16) - (w1!.fadeOutStart ?? 0.08),
         },
-        0.01
-      )
-
-      // Breathing open room window (0.11 -> 0.14), then ACT 2 enters cleanly (peak 0.22)
-      tl.to(
-        act2Ref.current,
-        { opacity: 1, y: 0, z: 0, ease: 'power2.out', duration: 0.08 },
-        0.13
+        w1!.fadeOutStart ?? 0.08
       )
         .to(
+          act1Ref.current,
+          {
+            scale: 1.24,
+            y: -22,
+            ease: 'power1.in',
+            duration: (w1!.fadeOutEnd ?? 0.16) - (w1!.fadeOutStart ?? 0.08),
+          },
+          w1!.fadeOutStart ?? 0.08
+        )
+        .to(
+          act1Ref.current,
+          {
+            opacity: 0,
+            ease: 'none',
+            duration: (w1!.fadeOutEnd ?? 0.16) - (w1!.fadeOutStart ?? 0.08),
+          },
+          w1!.fadeOutStart ?? 0.08
+        )
+
+      // ACT 2 overlapping crossfade (0.09 -> 0.37, peak 0.22)
+      tl.to(
+        act2Ref.current,
+        { opacity: 1, ease: 'none', duration: w2!.fadeInEnd - w2!.fadeInStart },
+        w2!.fadeInStart
+      )
+        .to(
+          act2Ref.current,
+          { y: 0, z: 0, ease: 'power2.out', duration: w2!.fadeInEnd - w2!.fadeInStart },
+          w2!.fadeInStart
+        )
+        .to(
           act2HeadlineRef.current,
-          { y: 0, opacity: 1, ease: 'power3.out', duration: 0.08 },
-          0.14
+          { y: 0, opacity: 1, ease: 'none', duration: w2!.fadeInEnd - w2!.fadeInStart },
+          w2!.fadeInStart
         )
         .to(
           act2Ref.current,
-          { opacity: 0, y: -18, z: 60, ease: 'power2.in', duration: 0.07 },
-          0.27
+          {
+            opacity: 0,
+            ease: 'none',
+            duration: (w2!.fadeOutEnd ?? 0.37) - (w2!.fadeOutStart ?? 0.29),
+          },
+          w2!.fadeOutStart ?? 0.29
+        )
+        .to(
+          act2Ref.current,
+          {
+            y: -16,
+            z: 50,
+            ease: 'power1.in',
+            duration: (w2!.fadeOutEnd ?? 0.37) - (w2!.fadeOutStart ?? 0.29),
+          },
+          w2!.fadeOutStart ?? 0.29
         )
 
-      // Breathing room glide (0.34 -> 0.36), then ACT 3 enters cleanly (peak 0.45)
+      // ACT 3 overlapping crossfade (0.30 -> 0.60, peak 0.45)
       tl.to(
         act3Ref.current,
-        { opacity: 1, y: 0, z: 0, ease: 'power2.out', duration: 0.08 },
-        0.36
+        { opacity: 1, ease: 'none', duration: w3!.fadeInEnd - w3!.fadeInStart },
+        w3!.fadeInStart
       )
         .to(
+          act3Ref.current,
+          { y: 0, z: 0, ease: 'power2.out', duration: w3!.fadeInEnd - w3!.fadeInStart },
+          w3!.fadeInStart
+        )
+        .to(
           act3HeadlineRef.current,
-          { y: 0, opacity: 1, ease: 'power3.out', duration: 0.08 },
-          0.37
+          { y: 0, opacity: 1, ease: 'none', duration: w3!.fadeInEnd - w3!.fadeInStart },
+          w3!.fadeInStart
         )
         .to(
           act3Ref.current,
-          { opacity: 0, y: -16, ease: 'power2.in', duration: 0.07 },
-          0.51
+          {
+            opacity: 0,
+            ease: 'none',
+            duration: (w3!.fadeOutEnd ?? 0.6) - (w3!.fadeOutStart ?? 0.52),
+          },
+          w3!.fadeOutStart ?? 0.52
+        )
+        .to(
+          act3Ref.current,
+          {
+            y: -16,
+            ease: 'power1.in',
+            duration: (w3!.fadeOutEnd ?? 0.6) - (w3!.fadeOutStart ?? 0.52),
+          },
+          w3!.fadeOutStart ?? 0.52
         )
 
-      // Breathing room glide (0.58 -> 0.60), then ACT 4 enters cleanly (peak 0.68)
+      // ACT 4 overlapping crossfade (0.53 -> 0.83, peak 0.68)
       tl.to(
         act4Ref.current,
-        { opacity: 1, y: 0, z: 0, ease: 'power2.out', duration: 0.08 },
-        0.6
+        { opacity: 1, ease: 'none', duration: w4!.fadeInEnd - w4!.fadeInStart },
+        w4!.fadeInStart
       )
         .to(
+          act4Ref.current,
+          { y: 0, z: 0, ease: 'power2.out', duration: w4!.fadeInEnd - w4!.fadeInStart },
+          w4!.fadeInStart
+        )
+        .to(
           act4HeadlineRef.current,
-          { y: 0, opacity: 1, ease: 'power3.out', duration: 0.08 },
-          0.61
+          { y: 0, opacity: 1, ease: 'none', duration: w4!.fadeInEnd - w4!.fadeInStart },
+          w4!.fadeInStart
         )
         .to(
           act4Ref.current,
-          { opacity: 0, y: -18, ease: 'power2.in', duration: 0.07 },
-          0.74
+          {
+            opacity: 0,
+            ease: 'none',
+            duration: (w4!.fadeOutEnd ?? 0.83) - (w4!.fadeOutStart ?? 0.75),
+          },
+          w4!.fadeOutStart ?? 0.75
+        )
+        .to(
+          act4Ref.current,
+          {
+            y: -16,
+            ease: 'power1.in',
+            duration: (w4!.fadeOutEnd ?? 0.83) - (w4!.fadeOutStart ?? 0.75),
+          },
+          w4!.fadeOutStart ?? 0.75
         )
 
-      // ACT 5: Calm Song Library & Sound Preview Dock (0.83 -> 1.00)
+      // ACT 5 overlapping entrance (0.76 -> 0.84 -> 1.00)
       tl.to(
         act5Ref.current,
-        { opacity: 1, scale: 1, y: 0, ease: 'power2.out', duration: 0.09 },
-        0.83
+        { opacity: 1, ease: 'none', duration: w5!.fadeInEnd - w5!.fadeInStart },
+        w5!.fadeInStart
+      ).to(
+        act5Ref.current,
+        { scale: 1, y: 0, ease: 'power2.out', duration: w5!.fadeInEnd - w5!.fadeInStart },
+        w5!.fadeInStart
       )
 
       // Retained multi-layer 3D cursor parallax for desktop fine pointers
@@ -530,8 +652,9 @@ export function CinematicCameraStage({
       data-act={activeMovementIdx}
       className="relative w-full h-[450vh] bg-[#F8F8F6] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 select-none transition-colors"
     >
-      <div className="sticky top-0 h-screen w-full overflow-hidden flex items-center justify-center [perspective:1600px]">
-        {/* Outer Pointer Camera Rig (Cursor Tilt & Parallax Shift) */}
+      <div className="sticky top-0 h-screen w-full overflow-hidden">
+        <div className="absolute inset-0 flex items-center justify-center [perspective:1600px]">
+          {/* Outer Pointer Camera Rig (Cursor Tilt & Parallax Shift) */}
         <div
           ref={cameraRigRef}
           className="pointer-events-none absolute inset-[-6%] [transform-style:preserve-3d] z-0"
@@ -617,42 +740,6 @@ export function CinematicCameraStage({
             />
           </div>
         </div>
-
-        {/* Left Margin Quiet 5-Act Waypoint Rail (Unboxed Editorial Spine) */}
-        <nav
-          aria-label="Story acts"
-          className="fixed left-5 top-1/2 -translate-y-1/2 z-40 hidden xl:flex flex-col gap-3"
-        >
-          {LANDING_ACT_WAYPOINTS.map((wp, idx) => {
-            const isCurrent = idx === activeMovementIdx
-            return (
-              <button
-                key={wp.id}
-                type="button"
-                data-testid={`waypoint-${wp.id}`}
-                onClick={() => jumpToRatio(wp.ratio)}
-                className="group flex items-center gap-2.5 text-left py-1 focus-visible:outline-2 focus-visible:outline-amber-500 rounded cursor-pointer"
-              >
-                <span
-                  className={`h-1.5 transition-all duration-300 rounded-full ${
-                    isCurrent
-                      ? 'w-6 bg-amber-500'
-                      : 'w-2 bg-zinc-500/60 dark:bg-zinc-600 group-hover:bg-zinc-800 dark:group-hover:bg-zinc-400'
-                  }`}
-                />
-                <span
-                  className={`text-xs font-medium tracking-wide transition-opacity whitespace-nowrap ${
-                    isCurrent
-                      ? 'text-zinc-950 dark:text-zinc-100 font-semibold opacity-100'
-                      : 'text-zinc-800 dark:text-zinc-400 opacity-85 dark:opacity-70 group-hover:opacity-100'
-                  }`}
-                >
-                  {wp.actNumber}. {wp.label}
-                </span>
-              </button>
-            )
-          })}
-        </nav>
 
         {/* Foreground Multi-Speed Depth Layer */}
         <div
@@ -1102,7 +1189,7 @@ export function CinematicCameraStage({
                     </button>
                   </div>
 
-                  <div className="flex flex-col gap-2 max-h-[165px] overflow-y-auto pr-1">
+                  <div className="flex flex-col gap-2 max-h-[240px] lg:max-h-none overflow-y-auto lg:overflow-visible pr-1">
                     {filteredSongs.map((song) => {
                       const isSelected =
                         song.id === currentSong.id || song.title === activePieceTitle
@@ -1191,6 +1278,43 @@ export function CinematicCameraStage({
             </div>
           </div>
         </div>
+        </div>
+
+        {/* Floating Minimalist Waypoint Rail (outside 3D perspective plane for crisp click hit-testing) */}
+        <nav
+          aria-label="Story acts"
+          className="absolute left-5 top-1/2 -translate-y-1/2 z-40 hidden xl:flex flex-col gap-3"
+        >
+          {LANDING_ACT_WAYPOINTS.map((wp, idx) => {
+            const isCurrent = idx === activeMovementIdx
+            return (
+              <button
+                key={wp.id}
+                type="button"
+                data-testid={`waypoint-${wp.id}`}
+                onClick={() => jumpToRatio(wp.ratio)}
+                className="group flex items-center gap-2.5 text-left py-1 focus-visible:outline-2 focus-visible:outline-amber-500 rounded cursor-pointer"
+              >
+                <span
+                  className={`h-1.5 transition-all duration-300 rounded-full ${
+                    isCurrent
+                      ? 'w-6 bg-amber-500'
+                      : 'w-2 bg-zinc-500/60 dark:bg-zinc-600 group-hover:bg-zinc-800 dark:group-hover:bg-zinc-400'
+                  }`}
+                />
+                <span
+                  className={`text-xs font-medium tracking-wide transition-opacity whitespace-nowrap ${
+                    isCurrent
+                      ? 'text-zinc-950 dark:text-zinc-100 font-semibold opacity-100'
+                      : 'text-zinc-800 dark:text-zinc-400 opacity-85 dark:opacity-70 group-hover:opacity-100'
+                  }`}
+                >
+                  {wp.actNumber}. {wp.label}
+                </span>
+              </button>
+            )
+          })}
+        </nav>
       </div>
     </div>
   )

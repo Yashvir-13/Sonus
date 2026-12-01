@@ -153,69 +153,142 @@ export class MusicalChord {
   }
 
   /**
-   * Generates dynamic CAGED guitar fret diagram without dummy open-string fallbacks.
+   * Generates dynamic CAGED/jazz movable guitar voicing across all chord qualities
+   * without dummy open-string fallbacks or substring quality collisions.
    */
   getGuitarVoicing(): GuitarTabVoicing {
     const rPc = this.rootPitchClass
-    const qLower = this.quality.toLowerCase()
-    const isMinor = qLower.includes('m') && !qLower.includes('maj')
-    const is7th = qLower.includes('7') && !qLower.includes('maj7') && !qLower.includes('m7')
-    const isMaj7 = qLower.includes('maj7') || qLower.includes('m7')
-    const isSus4 = qLower.includes('sus4') || qLower.includes('sus')
+    const symSuffix = this.symbol
+      .replace(/\/.*$/, '')
+      .replace(/^[A-Ga-g][#b]?/, '')
+      .trim()
+    const qualRaw =
+      symSuffix || (this.quality === 'Major' ? '' : this.quality === 'Minor' ? 'm' : this.quality)
+    const qLower =
+      qualRaw === 'M' || qualRaw === 'maj'
+        ? ''
+        : qualRaw === 'M7'
+          ? 'maj7'
+          : qualRaw === 'M9'
+            ? 'maj9'
+            : qualRaw.toLowerCase()
 
-    // Root fret on 6th string (E):
+    // Root frets on 6th (E2), 5th (A2), and 4th (D3) strings
     const fret6 = (rPc - 4 + 12) % 12
-    // Root fret on 5th string (A):
     const fret5 = (rPc - 9 + 12) % 12
+    const fret5Safe = fret5 >= 1 ? fret5 : 12
+    const fret5High = fret5 >= 2 ? fret5 : fret5 + 12
 
     let frets: (number | null)[]
+    let fingers: (number | null | string)[]
     let barreFret: number | undefined
-    let baseFret = 1
-    let fingering = 'x-x-x-x-x-x'
-    let fingers: (number | null | string)[] = [null, null, null, null, null, null]
 
-    if (fret6 <= 5) {
-      // 6th string barre (E-shape root)
-      baseFret = Math.max(1, fret6)
+    if (qLower === 'dim' || qLower === 'o') {
+      frets = [null, fret5, fret5 + 1, fret5 + 2, fret5 + 1, null]
+      fingers = [null, 1, 2, 4, 3, null]
+    } else if (qLower === 'dim7' || qLower === 'o7') {
+      frets = [null, fret5Safe, fret5Safe + 1, fret5Safe - 1, fret5Safe + 1, null]
+      fingers = [null, 2, 3, 1, 4, null]
+    } else if (qLower === 'm7b5' || qLower === 'ø') {
+      frets = [null, fret5, fret5 + 1, fret5, fret5 + 1, null]
+      fingers = [null, 1, 3, 2, 4, null]
+    } else if (qLower === 'mmaj7' || qLower === 'minmaj7') {
+      frets = [fret6, fret6 + 2, fret6 + 1, fret6, fret6, fret6]
+      fingers = [1, 3, 2, 1, 1, 1]
       barreFret = fret6 > 0 ? fret6 : undefined
-      if (isMinor) {
-        frets = [fret6, fret6 + 2, fret6 + 2, fret6, fret6, fret6]
-        fingers = [1, 3, 4, 1, 1, 1]
-        fingering = `${fret6}-${fret6 + 2}-${fret6 + 2}-${fret6}-${fret6}-${fret6}`
-      } else if (is7th) {
-        frets = [fret6, fret6 + 2, fret6, fret6 + 1, fret6, fret6]
-        fingers = [1, 3, 1, 2, 1, 1]
-        fingering = `${fret6}-${fret6 + 2}-${fret6}-${fret6 + 1}-${fret6}-${fret6}`
-      } else {
-        frets = [fret6, fret6 + 2, fret6 + 2, fret6 + 1, fret6, fret6]
-        fingers = [1, 3, 4, 2, 1, 1]
-        fingering = `${fret6}-${fret6 + 2}-${fret6 + 2}-${fret6 + 1}-${fret6}-${fret6}`
-      }
-    } else {
-      // 5th string barre (A-shape root)
-      baseFret = Math.max(1, fret5)
+    } else if (qLower === 'aug' || qLower === '+') {
+      frets = [fret6, null, fret6 + 2, fret6 + 1, fret6 + 1, fret6]
+      fingers = [2, null, 4, 3, 3, 1]
+    } else if (qLower === '7#9') {
+      frets = [null, fret5Safe, fret5Safe - 1, fret5Safe, fret5Safe + 1, null]
+      fingers = [null, 2, 1, 3, 4, null]
+    } else if (qLower === '7b9') {
+      frets = [null, fret5Safe, fret5Safe - 1, fret5Safe, fret5Safe - 1, null]
+      fingers = [null, 2, 1, 3, 1, null]
+    } else if (qLower === 'maj9') {
+      frets = [null, fret5Safe, fret5Safe - 1, fret5Safe + 1, fret5Safe, fret5Safe]
+      fingers = [null, 2, 1, 4, 3, 3]
+    } else if (qLower === 'm9') {
+      frets = [null, fret5High, fret5High - 2, fret5High, fret5High, fret5High]
+      fingers = [null, 2, 1, 3, 3, 4]
+    } else if (qLower === '9') {
+      frets = [null, fret5Safe, fret5Safe - 1, fret5Safe, fret5Safe, fret5Safe]
+      fingers = [null, 2, 1, 3, 3, 4]
+    } else if (qLower === 'add9') {
+      frets = [fret6, null, fret6 + 2, fret6 + 1, fret6, fret6 + 2]
+      fingers = [1, null, 3, 2, 1, 4]
+      barreFret = fret6 > 0 ? fret6 : undefined
+    } else if (qLower === 'sus2') {
+      frets = [null, fret5, fret5 + 2, fret5 + 2, fret5, fret5]
+      fingers = [null, 1, 3, 4, 1, 1]
       barreFret = fret5 > 0 ? fret5 : undefined
-      if (isMinor) {
-        frets = [null, fret5, fret5 + 2, fret5 + 2, fret5 + 1, fret5]
-        fingers = [null, 1, 3, 4, 2, 1]
-        fingering = `x-${fret5}-${fret5 + 2}-${fret5 + 2}-${fret5 + 1}-${fret5}`
-      } else if (isMaj7) {
-        frets = [null, fret5, fret5 + 2, fret5 + 1, fret5 + 2, fret5]
-        fingers = [null, 1, 3, 2, 4, 1]
-        fingering = `x-${fret5}-${fret5 + 2}-${fret5 + 1}-${fret5 + 2}-${fret5}`
-      } else if (isSus4) {
+    } else if (qLower === 'sus4' || qLower === 'sus') {
+      if (fret6 <= 5) {
+        frets = [fret6, fret6 + 2, fret6 + 2, fret6 + 2, fret6, fret6]
+        fingers = [1, 2, 3, 4, 1, 1]
+        barreFret = fret6 > 0 ? fret6 : undefined
+      } else {
         frets = [null, fret5, fret5 + 2, fret5 + 2, fret5 + 3, fret5]
         fingers = [null, 1, 2, 3, 4, 1]
-        fingering = `x-${fret5}-${fret5 + 2}-${fret5 + 2}-${fret5 + 3}-${fret5}`
+        barreFret = fret5 > 0 ? fret5 : undefined
+      }
+    } else if (qLower === 'maj7' || qLower === 'm7+' /* fallback */ || qLower === 'Δ') {
+      frets = [null, fret5, fret5 + 2, fret5 + 1, fret5 + 2, fret5]
+      fingers = [null, 1, 3, 2, 4, 1]
+      barreFret = fret5 > 0 ? fret5 : undefined
+    } else if (qLower === 'm7' || qLower === 'min7' || qLower === '-7') {
+      if (fret6 <= 5) {
+        frets = [fret6, fret6 + 2, fret6, fret6, fret6, fret6]
+        fingers = [1, 3, 1, 1, 1, 1]
+        barreFret = fret6 > 0 ? fret6 : undefined
+      } else {
+        frets = [null, fret5, fret5 + 2, fret5, fret5 + 1, fret5]
+        fingers = [null, 1, 3, 1, 2, 1]
+        barreFret = fret5 > 0 ? fret5 : undefined
+      }
+    } else if (qLower === '7' || qLower === 'dom7') {
+      if (fret6 <= 5) {
+        frets = [fret6, fret6 + 2, fret6, fret6 + 1, fret6, fret6]
+        fingers = [1, 3, 1, 2, 1, 1]
+        barreFret = fret6 > 0 ? fret6 : undefined
+      } else {
+        frets = [null, fret5, fret5 + 2, fret5, fret5 + 2, fret5]
+        fingers = [null, 1, 3, 1, 4, 1]
+        barreFret = fret5 > 0 ? fret5 : undefined
+      }
+    } else if (qLower === 'm' || qLower === 'min' || qLower === '-') {
+      if (fret6 <= 5) {
+        frets = [fret6, fret6 + 2, fret6 + 2, fret6, fret6, fret6]
+        fingers = [1, 3, 4, 1, 1, 1]
+        barreFret = fret6 > 0 ? fret6 : undefined
+      } else {
+        frets = [null, fret5, fret5 + 2, fret5 + 2, fret5 + 1, fret5]
+        fingers = [null, 1, 3, 4, 2, 1]
+        barreFret = fret5 > 0 ? fret5 : undefined
+      }
+    } else {
+      // Major triad & fallback
+      if (fret6 <= 5) {
+        frets = [fret6, fret6 + 2, fret6 + 2, fret6 + 1, fret6, fret6]
+        fingers = [1, 3, 4, 2, 1, 1]
+        barreFret = fret6 > 0 ? fret6 : undefined
       } else {
         frets = [null, fret5, fret5 + 2, fret5 + 2, fret5 + 2, fret5]
         fingers = [null, 1, 2, 3, 4, 1]
-        fingering = `x-${fret5}-${fret5 + 2}-${fret5 + 2}-${fret5 + 2}-${fret5}`
+        barreFret = fret5 > 0 ? fret5 : undefined
       }
     }
 
-    // Zero out fingers on open (fret 0) or muted (null) strings
+    const positives = frets.filter((f): f is number => f !== null && f > 0)
+    const maxFret = positives.length > 0 ? Math.max(...positives) : 1
+    const minPos = positives.length > 0 ? Math.min(...positives) : 1
+    const hasOpen = frets.some((f) => f === 0)
+    const baseFret = hasOpen || maxFret <= 4 ? 1 : minPos
+
     const sanitizedFingers = fingers.map((f, i) => (frets[i] === null || frets[i] === 0 ? null : f))
+    const fingering = frets
+      .map((f, idx) => (f === null ? 'x' : f === 0 ? '0' : String(sanitizedFingers[idx] ?? 1)))
+      .join('-')
 
     return {
       frets,

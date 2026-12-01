@@ -12,6 +12,7 @@ export interface GrandStaffNoteItem {
 
 export interface GrandStaffDiagramProps {
   chordName?: string
+  preferFlats?: boolean
   lhPitches?: number[]
   rhPitches?: number[]
   activePitches?: number[]
@@ -93,6 +94,7 @@ export function computeLedgerLines(step: number, clef: 'treble' | 'bass'): numbe
 
 export const GrandStaffDiagram: React.FC<GrandStaffDiagramProps> = ({
   chordName,
+  preferFlats: preferFlatsProp,
   lhPitches,
   rhPitches,
   activePitches,
@@ -122,7 +124,15 @@ export const GrandStaffDiagram: React.FC<GrandStaffDiagramProps> = ({
     }
 
     const items: (GrandStaffNoteItem & { step: number; clef: 'treble' | 'bass'; hand: 'lh' | 'rh' })[] = []
-    const preferFlats = Boolean(chordName?.includes('b') || chordName?.startsWith('F'))
+    const rootClean = chordName?.trim().replace(/\/.*$/, '') ?? ''
+    const isFlatMinorOrDim = /^(C|D|F|G|Bb|Eb|Ab|Db|Gb)(m(?!aj)|min|dim|o|m7|m6|m9)/i.test(rootClean)
+    const preferFlats =
+      preferFlatsProp ??
+      Boolean(
+        chordName?.includes('b') ||
+          chordName?.startsWith('F') ||
+          isFlatMinorOrDim
+      )
 
     if (lhPitches && lhPitches.length > 0) {
       lhPitches.forEach((m) => {
@@ -169,7 +179,7 @@ export const GrandStaffDiagram: React.FC<GrandStaffDiagramProps> = ({
     }
 
     return items
-  }, [notes, lhPitches, rhPitches, activePitches, chordName])
+  }, [notes, lhPitches, rhPitches, activePitches, chordName, preferFlatsProp])
 
   // 2. Compute horizontal positions and cluster offsets
   const positionedNotes = useMemo(() => {

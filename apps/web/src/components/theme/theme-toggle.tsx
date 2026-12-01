@@ -3,8 +3,7 @@ import { Sun, Moon } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
 
 export function ThemeToggle({ className = '' }: { className?: string }): React.JSX.Element {
-  const { theme, toggleTheme } = useTheme()
-  const isDark = theme === 'dark'
+  const { isDark, toggleTheme } = useTheme()
 
   return (
     <button

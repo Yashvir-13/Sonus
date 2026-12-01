@@ -162,7 +162,7 @@ export function PeerComparisonPage({
       ['ex_piano_shostakovich_waltz_2', 'Waltz No. 2 in C Minor'],
       ['ex_piano_canon', "Pachelbel's Canon in D"],
       ['ex_guitar_rising_sun', 'The House of the Rising Sun'],
-      ['ex_guitar_knockin', "Knockin' on Heaven's Door"],
+      ['ex_guitar_knockin', "Knockin' Cadence"],
     ])
     for (const item of benchmarks?.leaderboard ?? []) {
       if (!map.has(item.exercise_id)) {
@@ -210,11 +210,11 @@ export function PeerComparisonPage({
 
       {/* Page Title & Quick Action Strip */}
 
-      <div className="w-full border-b border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#121215]/95 px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+      <div className="w-full border-b border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#121215]/95 px-4 sm:px-6 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4">
 
         <div className="flex items-center gap-2 min-w-0">
 
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+          <span className="text-xs font-mono font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
 
             Peer Benchmarks &amp; Piece Leaderboards
 
@@ -284,12 +284,15 @@ export function PeerComparisonPage({
                   <>
                     Simulated Reference Baseline
                     {benchmarks && benchmarks.total_completed_sessions > 0
-                      ? ` · ${benchmarks.cohort_size} Active Musicians (${benchmarks.total_completed_sessions}/${benchmarks.min_cohort_sessions} Verified Takes)`
+                      ? ` · ${benchmarks.cohort_size} ${benchmarks.cohort_size === 1 ? 'Active Musician' : 'Active Musicians'} (${benchmarks.total_completed_sessions}/${benchmarks.min_cohort_sessions} Verified ${benchmarks.total_completed_sessions === 1 ? 'Take' : 'Takes'})`
                       : ''}
                   </>
                 ) : (
                   <>
-                    Cohort Percentile Distributions (N = {benchmarks?.cohort_size ?? 0} Active Musicians · {benchmarks?.total_completed_sessions ?? 0} Verified Takes)
+                    Cohort Percentile Distributions (N = {benchmarks?.cohort_size ?? 0}{' '}
+                    {(benchmarks?.cohort_size ?? 0) === 1 ? 'Active Musician' : 'Active Musicians'} ·{' '}
+                    {benchmarks?.total_completed_sessions ?? 0} Verified{' '}
+                    {(benchmarks?.total_completed_sessions ?? 0) === 1 ? 'Take' : 'Takes'})
                   </>
                 )}
 
@@ -693,7 +696,7 @@ export function PeerComparisonPage({
 
                       isSelected
 
-                        ? 'text-zinc-950'
+                        ? 'text-zinc-950 dark:text-amber-100 bg-amber-500/15 dark:bg-amber-500/15'
 
                         : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
 
@@ -704,8 +707,8 @@ export function PeerComparisonPage({
                     {isSelected && (
                       <motion.span
                         layoutId="peer-instrument-filter"
-                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-0 rounded bg-amber-500 shadow-xs"
+                        transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                        className="absolute inset-0 rounded bg-amber-500/20 dark:bg-amber-500/25 border border-amber-500/80 shadow-xs"
                         aria-hidden="true"
                       />
                     )}
@@ -761,7 +764,7 @@ export function PeerComparisonPage({
 
                       isSelected
 
-                        ? 'text-zinc-950'
+                        ? 'text-zinc-950 dark:text-emerald-100 bg-emerald-500/15 dark:bg-emerald-500/15'
 
                         : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
 
@@ -772,8 +775,8 @@ export function PeerComparisonPage({
                     {isSelected && (
                       <motion.span
                         layoutId="peer-tempo-filter"
-                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-0 rounded bg-emerald-500 shadow-xs"
+                        transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                        className="absolute inset-0 rounded bg-emerald-500/20 dark:bg-emerald-500/25 border border-emerald-500/80 shadow-xs"
                         aria-hidden="true"
                       />
                     )}

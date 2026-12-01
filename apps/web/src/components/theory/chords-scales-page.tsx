@@ -143,15 +143,15 @@ export function ChordsScalesPage({
                   onClick={() => setSelectedRoot(root)}
                   className={`relative px-3 py-1.5 rounded-lg font-mono text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     isSelected
-                      ? 'text-zinc-950'
+                      ? 'text-zinc-950 dark:text-amber-100 bg-amber-500/15 dark:bg-amber-500/15'
                       : 'bg-white dark:bg-[#111114] text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:border-amber-500/60'
                   }`}
                 >
                   {isSelected && (
                     <motion.span
                       layoutId="theory-root-pill"
-                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                      className="absolute inset-0 rounded-lg bg-amber-500 shadow-xs ring-2 ring-amber-500/30"
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-lg bg-amber-500/20 dark:bg-amber-500/25 border border-amber-500/80 shadow-xs"
                       aria-hidden="true"
                     />
                   )}
@@ -182,15 +182,15 @@ export function ChordsScalesPage({
                   onClick={() => setSelectedCategory(cat.id as TheoryCategory | 'all')}
                   className={`relative px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     isSelected
-                      ? 'text-zinc-100 dark:text-zinc-900'
+                      ? 'text-zinc-950 dark:text-amber-100 bg-amber-500/15 dark:bg-amber-500/15'
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   {isSelected && (
                     <motion.span
                       layoutId="theory-category-pill"
-                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                      className="absolute inset-0 rounded-lg bg-zinc-900 dark:bg-zinc-100 shadow-xs"
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-lg bg-amber-500/20 dark:bg-amber-500/25 border border-amber-500/80 shadow-xs"
                       aria-hidden="true"
                     />
                   )}
@@ -216,7 +216,7 @@ export function ChordsScalesPage({
         {/* Main Content: Split View with Active Inspector and Full Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column (5 cols): Chord / Scale Inspector */}
-          <div className="lg:col-span-5 bg-white dark:bg-[#111114] rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-5 shadow-xs sticky top-6">
+          <div className="lg:col-span-5 bg-white dark:bg-[#111114] rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-5 shadow-xs lg:sticky lg:top-20">
             <div className="space-y-2 border-b border-zinc-200 dark:border-zinc-800 pb-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-mono uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
@@ -271,15 +271,15 @@ export function ChordsScalesPage({
                       onClick={() => setActiveTab(tab)}
                       className={`relative px-2 py-0.5 rounded uppercase font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         isSelected
-                          ? 'text-zinc-950'
+                          ? 'text-zinc-950 dark:text-amber-100 bg-amber-500/15 dark:bg-amber-500/15'
                           : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                       }`}
                     >
                       {isSelected && (
                         <motion.span
                           layoutId="theory-diagram-tab"
-                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                          className="absolute inset-0 rounded bg-amber-500 shadow-xs"
+                          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                          className="absolute inset-0 rounded bg-amber-500/20 dark:bg-amber-500/25 border border-amber-500/80 shadow-xs"
                           aria-hidden="true"
                         />
                       )}
@@ -329,14 +329,30 @@ export function ChordsScalesPage({
                     </button>
                   </div>
                   <div className="w-full py-2 flex justify-center">
-                    <PianoKeyboardDiagram
-                      chordName={activeEntry.name}
-                      lhPitches={activeEntry.pianoVoicing.lhPitches}
-                      rhPitches={activeEntry.pianoVoicing.rhPitches}
-                      startMidi={48}
-                      endMidi={72}
-                      showLabels={true}
-                    />
+                    {(() => {
+                      const allNotes = [
+                        ...activeEntry.pianoVoicing.lhPitches,
+                        ...activeEntry.pianoVoicing.rhPitches,
+                      ]
+                      const minPitch = allNotes.length > 0 ? Math.min(...allNotes) : 48
+                      const maxPitch = allNotes.length > 0 ? Math.max(...allNotes) : 72
+                      const startMidi = minPitch < 48 ? Math.max(24, Math.floor(minPitch / 12) * 12) : 48
+                      const endMidi = maxPitch > 72 ? Math.min(96, Math.ceil(maxPitch / 12) * 12) : 72
+                      const hasExplicitFlats = activeEntry.notes.some((n) => /^[A-Ga-g]b\d*$/.test(n))
+                      const hasExplicitSharps = activeEntry.notes.some((n) => /^[A-Ga-g]#\d*$/.test(n))
+                      const preferFlats = hasExplicitFlats && !hasExplicitSharps
+                      return (
+                        <PianoKeyboardDiagram
+                          chordName={activeEntry.name}
+                          preferFlats={preferFlats}
+                          lhPitches={activeEntry.pianoVoicing.lhPitches}
+                          rhPitches={activeEntry.pianoVoicing.rhPitches}
+                          startMidi={startMidi}
+                          endMidi={Math.max(startMidi + 24, endMidi)}
+                          showLabels={true}
+                        />
+                      )
+                    })()}
                   </div>
                 </div>
               )}

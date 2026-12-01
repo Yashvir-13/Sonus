@@ -205,5 +205,32 @@ describe('Instrument Lens Projection Engine', () => {
       expect(guitarPitches).toEqual([45, 52, 60, 64])
       expect(pianoPitches).toEqual(guitarPitches)
     })
+
+    it('preserves flat note spelling (Eb3, Eb5) for Waltz No. 2 and C Minor progressions', () => {
+      const waltzMeasure: FullSongChordItem = {
+        name: 'Cm',
+        beat: 1.0,
+        duration_beats: 3.0,
+        notes: [
+          { pitch: 48, beatOffset: 0, duration: 1, voice: 'bass' },
+          { pitch: 51, beatOffset: 1, duration: 1, voice: 'bass' },
+          { pitch: 72, beatOffset: 0, duration: 1, voice: 'melody' },
+          { pitch: 74, beatOffset: 1, duration: 1, voice: 'melody' },
+          { pitch: 75, beatOffset: 2, duration: 1, voice: 'melody' },
+        ],
+        melody_notes: [
+          { pitch: 'C3', beatOffset: 0, duration: 1, clef: 'bass' },
+          { pitch: 'Eb3', beatOffset: 1, duration: 1, clef: 'bass' },
+          { pitch: 'C5', beatOffset: 0, duration: 1, clef: 'treble' },
+          { pitch: 'D5', beatOffset: 1, duration: 1, clef: 'treble' },
+          { pitch: 'Eb5', beatOffset: 2, duration: 1, clef: 'treble' },
+        ],
+      }
+
+      const flowed = projectToPiano(waltzMeasure, 'C Minor')
+      expect(flowed.melodyNotes?.map((n) => n.pitch)).toEqual(['C3', 'Eb3', 'C5', 'D5', 'Eb5'])
+      expect(flowed.pianoVoicing?.lhNotes).toEqual(['C3', 'Eb3'])
+      expect(flowed.pianoVoicing?.rhNotes).toEqual(['C5', 'D5', 'Eb5'])
+    })
   })
 })

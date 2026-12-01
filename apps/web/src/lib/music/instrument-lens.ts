@@ -26,6 +26,21 @@ export type UnifiedMeasureItem = FullSongChordItem
 // ─────────────────────────────────────────────────────────────────────────────
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+const FLAT_NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
+
+/** Returns true when a key signature or chord symbol belongs to flat-spelling harmony (e.g. Cm, Eb, F, Dm, Gm, Bb). */
+export function shouldPreferFlats(keyOrChord?: string): boolean {
+  if (!keyOrChord) return false
+  const clean = keyOrChord.trim().replace(/\/.*$/, '')
+  if (/^[A-Ga-g]b|b(?:5|9|11|13)\b/i.test(clean)) return true
+  if (/^(?:[CDFG](?:m(?!aj)|min(?:or)?\b|\s+minor\b)|[A-Ga-g](?:b)?(?:dim|°|o(?:\d|$)|m7b5))/i.test(clean)) {
+    return true
+  }
+  if (/^F(?!#)(?:\s+(?:maj(?:or)?|major)|$|maj|7|9|11|13|6|sus|add)/i.test(clean)) {
+    return true
+  }
+  return false
+}
 
 const NOTE_NAME_TO_SEMITONE: Record<string, number> = {
   C: 0,
@@ -69,11 +84,12 @@ export function noteToMidi(pitch: string | number): number {
 }
 
 /** Converts MIDI integer to standard scientific pitch string (e.g. 60 -> 'C4', 69 -> 'A4') */
-export function midiToNote(midi: number): string {
+export function midiToNote(midi: number, preferFlats = false): string {
   const rounded = Math.round(midi)
   const semitone = ((rounded % 12) + 12) % 12
   const octave = Math.floor(rounded / 12) - 1
-  return `${NOTE_NAMES[semitone]}${octave}`
+  const table = preferFlats ? FLAT_NOTE_NAMES : NOTE_NAMES
+  return `${table[semitone]}${octave}`
 }
 
 /** Converts pitch to VexFlow key format (e.g. 'C4' -> 'c/4', 'F#3' -> 'f#/3') */
@@ -185,13 +201,34 @@ export function extractCanonicalNotes(measure: FullSongChordItem): CanonicalNote
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Projects a measure into Piano Grand Staff notation, voicings, and falling keys */
-export function projectToPiano(measure: FullSongChordItem): FlowingChordItem {
+export function projectToPiano(measure: FullSongChordItem, keySignature?: string): FlowingChordItem {
   const resolved = resolveChordVoicing(measure.name)
   const notes = extractCanonicalNotes(measure)
+  const preferFlats = shouldPreferFlats(keySignature) || shouldPreferFlats(measure.name)
+
+  const spelledByBeatAndMidi = new Map<string, string>()
+  const spelledByMidi = new Map<number, string>()
+  if (measure.melody_notes && measure.melody_notes.length > 0) {
+    for (const mn of measure.melody_notes) {
+      const mMidi = noteToMidi(mn.pitch)
+      const bKey = `${mMidi}:${Math.round((mn.beatOffset ?? 0) * 100)}`
+      if (!spelledByBeatAndMidi.has(bKey)) {
+        spelledByBeatAndMidi.set(bKey, mn.pitch)
+      }
+      if (!spelledByMidi.has(mMidi)) {
+        spelledByMidi.set(mMidi, mn.pitch)
+      }
+    }
+  }
 
   const melodyNotes: GrandStaffNote[] = notes.map((n) => {
     const midi = typeof n.pitch === 'number' ? n.pitch : noteToMidi(n.pitch)
-    const pitchStr = midiToNote(midi)
+    const beatKey = `${midi}:${Math.round((n.beatOffset ?? 0) * 100)}`
+    const pitchStr =
+      (typeof n.pitch === 'string' ? n.pitch : undefined) ??
+      spelledByBeatAndMidi.get(beatKey) ??
+      spelledByMidi.get(midi) ??
+      midiToNote(midi, preferFlats)
     const clef: 'treble' | 'bass' = n.voice === 'melody'
       ? 'treble'
       : n.voice === 'bass'
@@ -220,12 +257,12 @@ export function projectToPiano(measure: FullSongChordItem): FlowingChordItem {
 
   const lhNotes = bassNotes.length > 0
     ? bassNotes.map((n) => n.pitch)
-    : (resolved.pianoVoicing?.lhNotes ?? [midiToNote(finalLhPitches[0])])
+    : (resolved.pianoVoicing?.lhNotes ?? [midiToNote(finalLhPitches[0], preferFlats)])
   const rhNotes = trebleNotes.length > 0
     ? trebleNotes.map((n) => n.pitch)
-    : (resolved.pianoVoicing?.rhNotes ?? finalRhPitches.map(midiToNote))
+    : (resolved.pianoVoicing?.rhNotes ?? finalRhPitches.map((m) => midiToNote(m, preferFlats)))
 
-  const lhNote = lhNotes[0] ?? resolved.pianoVoicing?.lhNotes?.[0] ?? midiToNote(finalLhPitches[0])
+  const lhNote = lhNotes[0] ?? resolved.pianoVoicing?.lhNotes?.[0] ?? midiToNote(finalLhPitches[0], preferFlats)
 
   return {
     ...resolved,
@@ -529,6 +566,7 @@ export function projectSongToInstrument(
   song: ExerciseDto,
   instrument: 'guitar' | 'piano'
 ): FlowingChordItem[] {
+  const keySignature = song.progression?.key
   const chords = (song.progression?.chords || []) as FullSongChordItem[]
   if (chords.length === 0) {
     const defaultMeasure: FullSongChordItem = {
@@ -537,10 +575,12 @@ export function projectSongToInstrument(
       duration_beats: 4.0,
       expected_pitches: [48, 52, 55, 60, 64],
     }
-    return instrument === 'piano' ? [projectToPiano(defaultMeasure)] : [projectToGuitar(defaultMeasure)]
+    return instrument === 'piano'
+      ? [projectToPiano(defaultMeasure, keySignature)]
+      : [projectToGuitar(defaultMeasure)]
   }
 
   return chords.map((chord) => {
-    return instrument === 'piano' ? projectToPiano(chord) : projectToGuitar(chord)
+    return instrument === 'piano' ? projectToPiano(chord, keySignature) : projectToGuitar(chord)
   })
 }

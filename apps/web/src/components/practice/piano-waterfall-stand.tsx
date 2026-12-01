@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useEffect, useCallback } from 'react'
 import type { FlowingChordItem } from './flowing-notation-stand'
 import { midiToPitchName } from './grand-staff-diagram'
+import { shouldPreferFlats } from '@/lib/music/instrument-lens'
 import { useTheme } from '@/hooks/use-theme'
 
 export interface PianoWaterfallStandProps {
@@ -9,6 +10,7 @@ export interface PianoWaterfallStandProps {
   tempoBpm: number
   isPlaying: boolean
   beatsPerMeasure?: number
+  keySignature?: string
   onKeyClick?: (midi: number) => void
   onSeekBeat?: (beat: number) => void
   className?: string
@@ -101,6 +103,7 @@ export function PianoWaterfallStand({
   tempoBpm: _tempoBpm,
   isPlaying,
   beatsPerMeasure = 4,
+  keySignature,
   onKeyClick,
   onSeekBeat: _onSeekBeat,
   className = '',
@@ -114,6 +117,11 @@ export function PianoWaterfallStand({
   const startLoopRef = useRef<(() => void) | null>(null)
   const { theme } = useTheme()
   const isDark = theme === 'dark'
+
+  const preferFlats = useMemo(() => {
+    if (shouldPreferFlats(keySignature)) return true
+    return progression.some((c) => c.melodyNotes?.some((n) => /^[A-Ga-g]b\d/.test(n.pitch)))
+  }, [keySignature, progression])
 
   // Initialize cached offscreen spark sprites once
   useEffect(() => {
@@ -143,7 +151,7 @@ export function PianoWaterfallStand({
         keys.push({
           midi,
           isWhite: true,
-          name: midiToPitchName(midi),
+          name: midiToPitchName(midi, preferFlats),
           x: whiteCount * WHITE_KEY_WIDTH,
           width: WHITE_KEY_WIDTH,
         })
@@ -159,7 +167,7 @@ export function PianoWaterfallStand({
         keys.push({
           midi,
           isWhite: false,
-          name: midiToPitchName(midi),
+          name: midiToPitchName(midi, preferFlats),
           x: whiteCount * WHITE_KEY_WIDTH - BLACK_KEY_WIDTH / 2,
           width: BLACK_KEY_WIDTH,
         })
@@ -169,7 +177,7 @@ export function PianoWaterfallStand({
     }
 
     return keys
-  }, [])
+  }, [preferFlats])
 
   const keyCoordByMidi = useMemo(() => {
     const map = new Map<number, { x: number; width: number; isWhite: boolean }>()
@@ -632,7 +640,7 @@ export function PianoWaterfallStand({
                         letterSpacing="0.05em"
                         className="select-none pointer-events-none drop-shadow-sm"
                       >
-                        {midiToPitchName(note.midi)}
+                        {midiToPitchName(note.midi, preferFlats)}
                       </text>
                     )}
                   </g>

@@ -143,6 +143,7 @@ export const FlowingNotationStand = React.memo(function FlowingNotationStand({
           tempoBpm={tempoBpm}
           isPlaying={isPlaying}
           beatsPerMeasure={effectiveBeatsPerMeasure}
+          keySignature={keySignature ?? progression[0]?.chordName}
           onKeyClick={onKeyClick}
           onSeekBeat={onSeekBeat}
           className="w-full h-full"
