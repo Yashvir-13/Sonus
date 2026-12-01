@@ -80,17 +80,25 @@ def generate_deterministic_fallback(
                 f"Ensure all required notes in {ctx} ring out cleanly "
                 "with balanced finger weight."
             )
+        elif h_type == "wrong_chord":
+            primary_bottleneck = f"Chord substitution ({ctx})"
+            ergonomic_advice = (
+                f"Pause briefly between changes to confirm finger shape for {ctx} "
+                "before strumming or depressing keys."
+            )
     elif accuracy_pct < _LOW_ACC_THRESHOLD:
         primary_bottleneck = "Chord shape recognition and finger placement speed"
     elif avg_abs_onset > _HIGH_TIMING_ERROR_MS:
         primary_bottleneck = "Subdivision tempo synchronization with backing click"
 
+    setup_note = str(facts.get("setup_latency_note") or "").strip()
     coaching_letter = (
         f"Great session work on Session {session_id}! You achieved {accuracy_pct}% "
         f"overall accuracy with an average onset delta of {avg_onset:+.1f}ms "
         f"(±{avg_abs_onset:.1f}ms spread) and {int(avg_voicing * _PERCENT_SCALE)}% "
         f"voicing completeness. Our primary focus for the next session is addressing: "
         f"{primary_bottleneck}. {ergonomic_advice}"
+        + (f" ({setup_note})" if setup_note else "")
     )
 
     tailored_drills: list[dict[str, Any]] = []

@@ -4,25 +4,31 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any
 
+import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.lib.adaptive.llm_coach import (
     generate_coaching_report,
     generate_coaching_report_async,
 )
 from src.lib.adaptive.patterns import (
+    compute_transition_lag_ms,
     detect_tempo_dragging_patterns,
     detect_tempo_rushing_patterns,
     detect_transition_lag_patterns,
     detect_voicing_drop_patterns,
+    detect_wrong_chord_patterns,
+    estimate_setup_offset_ms,
 )
 from src.lib.adaptive.tracking import evaluate_drill_outcome
 from src.lib.audio.alignment import align_chord_sequence
 from src.lib.audio.decoder import PolyphonicAudioDecoder
 from src.lib.exception import Unprocessable
 from src.lib.practice.persistence import TakePersistenceAdapter
+from src.lib.rate_limit import ml_concurrency_limiter
 from src.models.practice import AdaptiveIntervention, Exercise, PracticeSession
 
 logger = logging.getLogger(__name__)
@@ -40,6 +46,9 @@ class TakeEvaluationResult:
     detected_habits: list[dict[str, Any]]
     coaching_report: dict[str, Any]
     drill_outcome: dict[str, Any] | None
+    estimated_setup_offset_ms: float = 0.0
+    avg_transition_lag_ms: float = 0.0
+    setup_latency_note: str | None = None
 
     def to_payload(self, session_id: str, state: str = "completed") -> dict[str, Any]:
         """Convert evaluation result into standard API response payload."""
@@ -49,10 +58,14 @@ class TakeEvaluationResult:
             "analysis_status": "complete",
             "overall_accuracy": round(self.overall_accuracy * 100.0, 1),
             "avg_timing_error_ms": round(self.avg_timing_error_ms, 2),
+            "estimated_setup_offset_ms": round(self.estimated_setup_offset_ms, 2),
+            "avg_transition_lag_ms": round(self.avg_transition_lag_ms, 2),
             "voicing_score": round(self.voicing_score, 3),
             "chord_metrics": self.alignment,
             "coaching_report": self.coaching_report,
         }
+        if self.setup_latency_note is not None:
+            payload["setup_latency_note"] = self.setup_latency_note
         if self.drill_outcome is not None:
             payload["drill_outcome"] = self.drill_outcome
         return payload
@@ -91,6 +104,15 @@ class PracticeTakeEvaluator:
         timing_errors = [abs(float(m.get("onset_error_ms", 0.0))) for m in matched]
         avg_timing_error = (sum(timing_errors) / len(timing_errors)) if timing_errors else 0.0
 
+        setup_offset_ms, is_consistent_setup = estimate_setup_offset_ms(matched)
+        setup_latency_note: str | None = None
+        if is_consistent_setup:
+            direction = "behind" if setup_offset_ms > 0 else "ahead of"
+            setup_latency_note = (
+                f"Consistent {abs(round(setup_offset_ms))} ms offset ({direction} the beat) "
+                "across matched chords — this may reflect your audio output/Bluetooth setup."
+            )
+
         voicing_scores = [float(m.get("voicing_completeness", 1.0)) for m in matched]
         voicing_score = (sum(voicing_scores) / len(voicing_scores)) if voicing_scores else 0.0
 
@@ -102,6 +124,10 @@ class PracticeTakeEvaluator:
                 "expected_chord": str(m.get("expected_chord", "")),
                 "detected_chord": str(m.get("detected_chord", "")),
                 "is_matched": bool(m.get("is_matched", False)),
+                "status": str(
+                    m.get("status")
+                    or ("matched" if m.get("is_matched") else "missed")
+                ),
                 "onset_error_ms": float(m.get("onset_error_ms", 0.0)),
                 "voicing_completeness": float(m.get("voicing_completeness", 0.0)),
                 "missed_notes": m.get("missed_notes", []),
@@ -109,21 +135,62 @@ class PracticeTakeEvaluator:
             }
             chord_metric_records.append(metric_record)
 
-        # 3. Detect Habits (only evaluate direct score-adjacent transitions)
+        # 3. Detect Habits using true inter-chord transition deltas & offset-compensated timing
         detected_habits: list[dict[str, Any]] = []
         transitions: list[dict[str, Any]] = [
             {
                 "from_chord": matched[i]["expected_chord"],
                 "to_chord": matched[i + 1]["expected_chord"],
-                "transition_latency_ms": abs(matched[i + 1]["onset_error_ms"]),
+                "transition_latency_ms": compute_transition_lag_ms(
+                    float(matched[i]["onset_error_ms"]),
+                    float(matched[i + 1]["onset_error_ms"]),
+                ),
             }
             for i in range(len(matched) - 1)
             if int(matched[i + 1]["chord_index"]) == int(matched[i]["chord_index"]) + 1
         ]
-        detected_habits.extend(detect_transition_lag_patterns(transitions, threshold_ms=80.0, min_evidence=2))
-        detected_habits.extend(detect_tempo_rushing_patterns(matched, rush_threshold_ms=-25.0, min_evidence=2))
-        detected_habits.extend(detect_tempo_dragging_patterns(matched, drag_threshold_ms=30.0, min_evidence=2))
-        detected_habits.extend(detect_voicing_drop_patterns(matched, min_evidence=1))
+        avg_transition_lag = (
+            sum(float(t["transition_latency_ms"]) for t in transitions) / len(transitions)
+            if transitions
+            else 0.0
+        )
+
+        compensated_matched = [
+            {
+                **m,
+                "onset_error_ms": (
+                    float(m.get("onset_error_ms", 0.0)) - setup_offset_ms
+                    if is_consistent_setup
+                    else float(m.get("onset_error_ms", 0.0))
+                ),
+            }
+            for m in matched
+        ]
+        tempo_min_evidence = (
+            max(3, math.ceil(len(matched) * 0.5))
+            if len(matched) >= 5
+            else max(2, len(matched))
+        )
+
+        detected_habits.extend(
+            detect_transition_lag_patterns(transitions, threshold_ms=80.0, min_evidence=2),
+        )
+        detected_habits.extend(
+            detect_tempo_rushing_patterns(
+                compensated_matched,
+                rush_threshold_ms=-25.0,
+                min_evidence=tempo_min_evidence,
+            ),
+        )
+        detected_habits.extend(
+            detect_tempo_dragging_patterns(
+                compensated_matched,
+                drag_threshold_ms=30.0,
+                min_evidence=tempo_min_evidence,
+            ),
+        )
+        detected_habits.extend(detect_voicing_drop_patterns(matched, min_evidence=2))
+        detected_habits.extend(detect_wrong_chord_patterns(chord_metric_records, min_evidence=1))
 
         # 4. Longitudinal Outcome Tracking for Remedial Drill Interventions
         drill_outcome: dict[str, Any] | None = None
@@ -140,9 +207,16 @@ class PracticeTakeEvaluator:
                     if prev_cm["expected_chord"] != cm["expected_chord"]:
                         entry["from_chord"] = prev_cm["expected_chord"]
                         entry["to_chord"] = cm["expected_chord"]
-                        entry["transition_latency_ms"] = abs(cm["onset_error_ms"])
+                        entry["transition_latency_ms"] = (
+                            compute_transition_lag_ms(
+                                float(prev_cm["onset_error_ms"]),
+                                float(cm["onset_error_ms"]),
+                            )
+                            if (prev_cm["is_matched"] and cm["is_matched"])
+                            else abs(float(cm["onset_error_ms"]))
+                        )
                 elif len(chord_metric_records) == 1:
-                    entry["transition_latency_ms"] = abs(cm["onset_error_ms"])
+                    entry["transition_latency_ms"] = abs(float(cm["onset_error_ms"]))
                 follow_up_metrics.append(entry)
             drill_outcome = evaluate_drill_outcome(
                 baseline_metrics=baseline_metrics,
@@ -153,6 +227,9 @@ class PracticeTakeEvaluator:
         return {
             "overall_accuracy": overall_accuracy,
             "avg_timing_error": avg_timing_error,
+            "estimated_setup_offset_ms": setup_offset_ms,
+            "avg_transition_lag_ms": avg_transition_lag,
+            "setup_latency_note": setup_latency_note,
             "voicing_score": voicing_score,
             "alignment": alignment,
             "chord_metrics": chord_metric_records,
@@ -198,6 +275,9 @@ class PracticeTakeEvaluator:
             detected_habits=res["detected_habits"],
             coaching_report=coaching_report,
             drill_outcome=res["drill_outcome"],
+            estimated_setup_offset_ms=res["estimated_setup_offset_ms"],
+            avg_transition_lag_ms=res["avg_transition_lag_ms"],
+            setup_latency_note=res["setup_latency_note"],
         )
 
     @classmethod
@@ -212,15 +292,18 @@ class PracticeTakeEvaluator:
         drill_type: str | None = None,
         lead_in_sec: float = 0.0,
     ) -> TakeEvaluationResult:
-        """Run sequence alignment and generate AI coaching report asynchronously without blocking the event loop."""
-        res = cls._evaluate_domain(
-            played_chords=played_chords,
-            reference_chords=reference_chords,
-            tempo_bpm=tempo_bpm,
-            baseline_metrics=baseline_metrics,
-            drill_type=drill_type,
-            lead_in_sec=lead_in_sec,
-        )
+        """Run CPU-bound domain evaluation in a bounded worker thread so the event loop stays responsive."""
+        async with ml_concurrency_limiter():
+            res = await anyio.to_thread.run_sync(
+                lambda: cls._evaluate_domain(
+                    played_chords=played_chords,
+                    reference_chords=reference_chords,
+                    tempo_bpm=tempo_bpm,
+                    baseline_metrics=baseline_metrics,
+                    drill_type=drill_type,
+                    lead_in_sec=lead_in_sec,
+                )
+            )
 
         coaching_report = await generate_coaching_report_async(
             session_id=session_id,
@@ -238,11 +321,19 @@ class PracticeTakeEvaluator:
             detected_habits=res["detected_habits"],
             coaching_report=coaching_report,
             drill_outcome=res["drill_outcome"],
+            estimated_setup_offset_ms=res["estimated_setup_offset_ms"],
+            avg_transition_lag_ms=res["avg_transition_lag_ms"],
+            setup_latency_note=res["setup_latency_note"],
         )
 
 
 class TakeEvaluator:
     """Coordinator module wiring audio decoding, pure domain evaluation, and persistence at their seams."""
+
+    @staticmethod
+    def extract_reference_chords(exercise: Exercise) -> list[dict[str, Any]]:
+        """Extract reference chord dicts from an Exercise progression JSON payload."""
+        return TakeEvaluator._extract_reference_chords(exercise)
 
     @staticmethod
     def _extract_reference_chords(exercise: Exercise) -> list[dict[str, Any]]:

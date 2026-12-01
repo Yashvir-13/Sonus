@@ -3,10 +3,43 @@
 from __future__ import annotations
 
 import math
+import statistics
 from collections import defaultdict
 from typing import Any
 
 from src.lib.music.chords import parse_chord_notes
+
+_SETUP_OFFSET_THRESHOLD_MS = 45.0
+_SETUP_OFFSET_MAD_CEILING_MS = 35.0
+_MIN_MATCHED_FOR_OFFSET = 2
+
+
+def compute_transition_lag_ms(from_error_ms: float, to_error_ms: float) -> float:
+    """Compute true transition lag between consecutive chords as excess gap error[i+1] - error[i]."""
+    return max(0.0, float(to_error_ms) - float(from_error_ms))
+
+
+def estimate_setup_offset_ms(metrics: list[dict[str, Any]]) -> tuple[float, bool]:
+    """Estimate constant global setup latency (e.g. Bluetooth/audio output delay) via median & MAD.
+
+    Only treats an offset as a global setup bias when matched chords start shifted
+    on beat 1 or remain tightly clustered around the median rather than progressively
+    dragging from an on-time start.
+    """
+    matched = [m for m in metrics if m.get("is_matched", True)]
+    if len(matched) < _MIN_MATCHED_FOR_OFFSET:
+        return 0.0, False
+
+    errors = [float(m.get("onset_error_ms", 0.0)) for m in matched]
+    median_err = float(statistics.median(errors))
+    mad = float(statistics.median([abs(e - median_err) for e in errors]))
+    first_shifted = abs(errors[0]) >= 30.0
+    is_consistent_setup = (
+        abs(median_err) >= _SETUP_OFFSET_THRESHOLD_MS
+        and mad <= _SETUP_OFFSET_MAD_CEILING_MS
+        and first_shifted
+    )
+    return round(median_err, 2), is_consistent_setup
 
 
 def compute_ewma(values: list[float], alpha: float = 0.35) -> float:
@@ -199,6 +232,44 @@ def detect_voicing_drop_patterns(
     return patterns
 
 
+def detect_wrong_chord_patterns(
+    metrics: list[dict[str, Any]],
+    min_evidence: int = 1,
+) -> list[dict[str, Any]]:
+    """Detect chord substitutions where a wrong chord was played in an expected chord slot."""
+    substitutions: dict[tuple[str, str], int] = defaultdict(int)
+    for m in metrics:
+        is_matched = bool(m.get("is_matched", True))
+        detected = str(m.get("detected_chord", "") or "").strip()
+        expected = str(m.get("chord") or m.get("expected_chord", "") or "").strip()
+        status = str(m.get("status", "") or "").strip().lower()
+        if (
+            (status == "wrong_chord" or (not is_matched and detected))
+            and expected
+            and detected
+            and expected.lower() != detected.lower()
+        ):
+            substitutions[(expected, detected)] += 1
+
+    patterns: list[dict[str, Any]] = []
+    for (expected, detected), count in substitutions.items():
+        if count >= min_evidence:
+            severity = min(5.0, round(2.5 + (count - 1) * 0.75, 1))
+            confidence = min(1.0, round(0.45 + (count - 1) * 0.2, 2))
+            patterns.append({
+                "pattern_type": "wrong_chord",
+                "context": f"{expected} -> {detected}",
+                "expected_chord": expected,
+                "detected_chord": detected,
+                "evidence_count": count,
+                "severity": severity,
+                "confidence": confidence,
+                "status": "active" if count >= 3 else "emerging",
+            })
+
+    return patterns
+
+
 def detect_habits(
     user_id: str,
     metrics: list[dict[str, Any]],
@@ -211,6 +282,7 @@ def detect_habits(
     patterns.extend(detect_tempo_rushing_patterns(metrics))
     patterns.extend(detect_tempo_dragging_patterns(metrics))
     patterns.extend(detect_voicing_drop_patterns(metrics))
+    patterns.extend(detect_wrong_chord_patterns(metrics))
     for p in patterns:
         p["user_id"] = user_id
     return patterns

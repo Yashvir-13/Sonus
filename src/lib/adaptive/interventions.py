@@ -89,6 +89,17 @@ def generate_intervention(
         instructions = (
             f"Arpeggiate chords to ensure all voices resonate cleanly, paying special attention to {context}."
         )
+    elif pattern_type == "wrong_chord":
+        drill_type = "chord_shape_accuracy"
+        target_repetitions = 4
+        expected_chord = chords[0] if chords else "C"
+        progression = [
+            {"name": expected_chord, "beat": 1, "duration_beats": 4},
+        ]
+        instructions = (
+            f"Practice clean shape formation for {expected_chord} (frequently substituted in {context}) "
+            "before playing in tempo."
+        )
     else:
         drill_type = "tempo_ramp"
         target_repetitions = 3

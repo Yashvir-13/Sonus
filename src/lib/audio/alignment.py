@@ -218,7 +218,31 @@ def align_chord_sequence(
                 active_played = cand_played
                 aligned_pairs = cand_pairs
 
-    # Format output for each reference chord
+    # Format output for each reference chord, mapping unmatched in-window chords as wrong-chord substitutions
+    matched_played_indices = {v for v in aligned_pairs.values() if v is not None}
+    unmatched_ref_indices = [idx for idx in range(m) if aligned_pairs.get(idx) is None]
+    unmatched_played_indices = [idx for idx in range(len(active_played)) if idx not in matched_played_indices]
+
+    substitution_pairs: dict[int, int] = {}
+    if unmatched_ref_indices and unmatched_played_indices:
+        candidates: list[tuple[float, int, int]] = []
+        for r_idx in unmatched_ref_indices:
+            exp_t = expected_time_sec(reference_chords[r_idx])
+            for p_idx in unmatched_played_indices:
+                p_t = _played_time_sec(active_played[p_idx])
+                dt = abs(p_t - exp_t)
+                if dt <= max_window:
+                    candidates.append((dt, r_idx, p_idx))
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+        used_refs: set[int] = set()
+        used_played: set[int] = set()
+        for _, r_idx, p_idx in candidates:
+            if r_idx in used_refs or p_idx in used_played:
+                continue
+            substitution_pairs[r_idx] = p_idx
+            used_refs.add(r_idx)
+            used_played.add(p_idx)
+
     results: list[dict[str, Any]] = []
     for ref_idx, ref in enumerate(reference_chords):
         exp_time = expected_time_sec(ref)
@@ -240,8 +264,34 @@ def align_chord_sequence(
                 "expected_chord": expected_chord_name,
                 "detected_chord": detected_chord_name,
                 "is_matched": True,
+                "status": "matched",
                 "onset_error_ms": timing_error_ms,
                 "voicing_completeness": voicing["voicing_completeness"],
+                "missed_notes": voicing["missed_notes"],
+                "extra_notes": voicing["extra_notes"],
+            })
+        elif ref_idx in substitution_pairs:
+            sub_played = active_played[substitution_pairs[ref_idx]]
+            sub_time = _played_time_sec(sub_played)
+            det_pitches = [int(p) for p in sub_played.get("pitches", [])]
+            detected_chord_name = (
+                str(sub_played.get("detected_name", "") or sub_played.get("chord", "")).strip()
+                or (
+                    " ".join(midi_to_pitch_name(p) for p in det_pitches[:4])
+                    if det_pitches
+                    else "Wrong chord"
+                )
+            )
+            timing_error_ms = (sub_time - exp_time) * 1000.0
+            voicing = evaluate_chord_voicing(det_pitches, exp_pitches, expected_chord_name)
+            results.append({
+                "chord_index": ref_idx,
+                "expected_chord": expected_chord_name,
+                "detected_chord": detected_chord_name,
+                "is_matched": False,
+                "status": "wrong_chord",
+                "onset_error_ms": timing_error_ms,
+                "voicing_completeness": 0.0,
                 "missed_notes": voicing["missed_notes"],
                 "extra_notes": voicing["extra_notes"],
             })
@@ -257,6 +307,7 @@ def align_chord_sequence(
                 "expected_chord": expected_chord_name,
                 "detected_chord": "",
                 "is_matched": False,
+                "status": "missed",
                 "onset_error_ms": 0.0,
                 "voicing_completeness": 0.0,
                 "missed_notes": missed_names,

@@ -264,3 +264,79 @@ async def test_submit_take_rejects_malformed_and_invalid_inputs(async_client: As
     )
     assert bad_wav.status_code == 422
 
+    # 7. Excessive played_chords array rejected immediately (prevents O(M*N) alignment DoS)
+    too_many_chords = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        json={"played_chords": [{"chord": "C", "timestamp_sec": 0.0} for _ in range(500)]},
+    )
+    assert too_many_chords.status_code == 422
+
+    # 8. Over-2 MiB JSON body aborted with 413 PayloadTooLarge
+    oversized_body = b'{"played_chords":[' + (b"{}," * 750000) + b"{}]}"
+    huge_json = await async_client.post(
+        f"/api/sessions/{sess_id}/take",
+        content=oversized_body,
+        headers={"content-type": "application/json"},
+    )
+    assert huge_json.status_code == 413
+
+
+@pytest.mark.anyio
+async def test_exercises_pagination_headers_and_slim_list(async_client: AsyncClient) -> None:
+    """GET /api/exercises exposes pagination headers and supports slim include_progression=false."""
+    res = await async_client.get("/api/exercises?limit=1&offset=0&include_progression=false")
+    assert res.status_code == 200
+    assert int(res.headers["X-Total-Count"]) >= 1
+    assert res.headers["X-Limit"] == "1"
+    assert res.headers["X-Offset"] == "0"
+    items = res.json()
+    assert len(items) == 1
+    import json
+
+    parsed_prog = json.loads(items[0]["progression_json"])
+    assert "chords" not in parsed_prog
+    assert "chord_count" in parsed_prog
+
+
+@pytest.mark.anyio
+async def test_habit_status_does_not_downgrade_active_to_emerging(tmp_path: Path) -> None:
+    """Upserting an emerging habit onto an established active habit must never downgrade status."""
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlmodel import SQLModel
+    from src.lib.practice.persistence import TakePersistenceAdapter
+    from src.models.practice import HabitPattern
+    from src.models.user import User
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+
+    async with async_session() as session:
+        session.add(User(id="u_mono", name="Mono", username="mono_u", email="mono@example.com"))
+        session.add(
+            HabitPattern(
+                id="pat_mono_1",
+                user_id="u_mono",
+                pattern_type="transition_lag",
+                trigger_context="F -> G",
+                evidence_count=50,
+                status="active",
+            )
+        )
+        await session.commit()
+
+        await TakePersistenceAdapter._upsert_habits(
+            session,
+            "u_mono",
+            [{"pattern_type": "transition_lag", "context": "F -> G", "evidence_count": 2, "status": "emerging"}],
+        )
+        await session.commit()
+
+        refreshed = await session.get(HabitPattern, "pat_mono_1")
+        assert refreshed is not None
+        assert refreshed.evidence_count == 52
+        assert refreshed.status == "active"
+
+    await engine.dispose()
+

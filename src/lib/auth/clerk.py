@@ -58,10 +58,12 @@ def require_clerk_identity(request: Request) -> ClerkIdentity:
         msg = "CLERK_SECRET_KEY is not set in the environment"
         raise RuntimeError(msg)
 
+    jwt_key = os.environ.get("CLERK_JWT_KEY") or None
     state = clerk_client().authenticate_request(
         request,
         AuthenticateRequestOptions(
             secret_key=secret,
+            jwt_key=jwt_key,
             # Do not restrict azp here; session tokens from the browser
             # may not match CORS origin allowlists.
             authorized_parties=None,

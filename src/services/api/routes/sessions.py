@@ -21,7 +21,13 @@ from src.lib.db import get_session
 from src.lib.exception import NotFound, Unprocessable
 from src.lib.music.chords import parse_chord_notes
 from src.lib.practice.evaluator import TakeEvaluator
-from src.lib.rate_limit import COACHING_RATE_LIMIT, TAKE_RATE_LIMIT, read_bounded_upload
+from src.lib.rate_limit import (
+    COACHING_RATE_LIMIT,
+    DEFAULT_MAX_JSON_BODY_BYTES,
+    TAKE_RATE_LIMIT,
+    read_bounded_json_body,
+    read_bounded_upload,
+)
 from src.models.practice import (
     AdaptiveIntervention,
     AdaptiveInterventionRead,
@@ -45,6 +51,9 @@ _MIN_TEMPO_BPM = 30
 _MAX_TEMPO_BPM = 260
 _DEFAULT_DRILL_TEMPO = 60
 _PAIR_LEN = 2
+_MAX_PLAYED_CHORDS_MULTIPLIER = 8
+_MIN_PLAYED_CHORDS_CAP = 64
+_HARD_MAX_PLAYED_CHORDS = 2048
 
 
 def _extract_chord_from_id(exercise_id: str) -> str:
@@ -172,6 +181,12 @@ def _parse_lead_in_seconds(raw_lead_in: object) -> float:
 def _validate_played_chords_payload(raw_chords: object) -> list[dict[str, Any]]:
     if not isinstance(raw_chords, list):
         raise Unprocessable("JSON body must contain 'played_chords' or 'chords' list")
+    if len(raw_chords) > _HARD_MAX_PLAYED_CHORDS:
+        msg = (
+            f"played_chords length ({len(raw_chords)}) exceeds maximum allowed "
+            f"({_HARD_MAX_PLAYED_CHORDS})"
+        )
+        raise Unprocessable(msg)
 
     validated: list[dict[str, Any]] = []
     for idx, item in enumerate(raw_chords):
@@ -226,10 +241,7 @@ async def _parse_multipart_take(
 async def _parse_json_take(
     request: Request,
 ) -> tuple[None, list[dict[str, Any]], int | None, float]:
-    try:
-        raw_body = await request.json()
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise Unprocessable("Invalid JSON request body") from exc
+    raw_body = await read_bounded_json_body(request, DEFAULT_MAX_JSON_BODY_BYTES)
 
     if not isinstance(raw_body, dict):
         raise Unprocessable("JSON body must be an object containing 'played_chords' or 'chords'")
@@ -382,6 +394,19 @@ async def submit_take(
     audio_bytes, played_chords, submitted_tempo, submitted_lead_in = (
         await _parse_take_request(request)
     )
+
+    if played_chords is not None:
+        ref_count = len(TakeEvaluator.extract_reference_chords(exercise))
+        max_allowed = min(
+            _HARD_MAX_PLAYED_CHORDS,
+            max(_MIN_PLAYED_CHORDS_CAP, ref_count * _MAX_PLAYED_CHORDS_MULTIPLIER),
+        )
+        if len(played_chords) > max_allowed:
+            msg = (
+                f"played_chords length ({len(played_chords)}) exceeds maximum allowed "
+                f"({max_allowed}) for this {ref_count}-chord exercise"
+            )
+            raise Unprocessable(msg)
 
     if submitted_tempo is not None:
         if submitted_tempo < _MIN_TEMPO_BPM or submitted_tempo > _MAX_TEMPO_BPM:

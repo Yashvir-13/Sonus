@@ -11,6 +11,10 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlmodel import col
 from src.lib.adaptive.mastery import StudentMasteryEngine
+from src.lib.adaptive.patterns import (
+    compute_transition_lag_ms,
+    estimate_setup_offset_ms,
+)
 from src.models.practice import (
     AdaptiveIntervention,
     Exercise,
@@ -84,7 +88,11 @@ class TakePersistenceAdapter:
                     if prev_pm.expected_chord != pm.expected_chord:
                         entry["from_chord"] = prev_pm.expected_chord
                         entry["to_chord"] = pm.expected_chord
-                        entry["transition_latency_ms"] = abs(pm.onset_error_ms)
+                        entry["transition_latency_ms"] = (
+                            compute_transition_lag_ms(prev_pm.onset_error_ms, pm.onset_error_ms)
+                            if (prev_pm.is_matched and pm.is_matched)
+                            else abs(pm.onset_error_ms)
+                        )
                 elif len(take_rows) == 1:
                     entry["transition_latency_ms"] = abs(pm.onset_error_ms)
                 metrics.append(entry)
@@ -131,11 +139,15 @@ class TakePersistenceAdapter:
                 m_to = take_rows[i + 1]
                 if not m_from.is_matched and not m_to.is_matched:
                     continue
-                latency = (
-                    abs(float(m_to.onset_error_ms))
-                    if m_to.is_matched
-                    else _DEFAULT_MISSED_TIMING_MS
-                )
+                if m_from.is_matched and m_to.is_matched:
+                    latency = compute_transition_lag_ms(
+                        float(m_from.onset_error_ms),
+                        float(m_to.onset_error_ms),
+                    )
+                elif m_to.is_matched:
+                    latency = abs(float(m_to.onset_error_ms))
+                else:
+                    latency = _DEFAULT_MISSED_TIMING_MS
                 history_by_pair[(m_from.expected_chord, m_to.expected_chord)].append(
                     latency,
                 )
@@ -202,6 +214,9 @@ class TakePersistenceAdapter:
             for row in existing_masteries_query.scalars().all()
         }
 
+        matched_records = [m for m in chord_metric_records if m.get("is_matched")]
+        setup_offset_ms, is_consistent_setup = estimate_setup_offset_ms(matched_records)
+
         for i in range(len(chord_metric_records) - 1):
             m_from = chord_metric_records[i]
             m_to = chord_metric_records[i + 1]
@@ -215,11 +230,22 @@ class TakePersistenceAdapter:
             to_chord = m_to["expected_chord"]
             cache_key = (practice_session.user_id, instrument, from_chord, to_chord)
 
-            timing_err = (
-                float(m_to["onset_error_ms"])
-                if to_matched
-                else _DEFAULT_MISSED_TIMING_MS
+            raw_to_err = float(m_to["onset_error_ms"]) if to_matched else _DEFAULT_MISSED_TIMING_MS
+            comp_to_err = (
+                raw_to_err - setup_offset_ms
+                if (to_matched and is_consistent_setup)
+                else raw_to_err
             )
+            if from_matched and to_matched:
+                curr_latency = compute_transition_lag_ms(
+                    float(m_from["onset_error_ms"]),
+                    raw_to_err,
+                )
+            elif to_matched:
+                curr_latency = abs(comp_to_err)
+            else:
+                curr_latency = _DEFAULT_MISSED_TIMING_MS
+
             voicing_comp = float(m_to["voicing_completeness"]) if to_matched else 0.0
 
             mastery_row = transitions_cache.get(cache_key)
@@ -233,7 +259,7 @@ class TakePersistenceAdapter:
                     p_known=0.20,
                     is_mastered=False,
                     opportunities=0,
-                    ewma_latency_ms=abs(timing_err),
+                    ewma_latency_ms=round(curr_latency, 2),
                     voicing_completeness=voicing_comp,
                     sm2_interval_days=1,
                     sm2_ease_factor=2.5,
@@ -245,10 +271,13 @@ class TakePersistenceAdapter:
 
             pair_key = (from_chord, to_chord)
             pair_history = latency_history_by_pair[pair_key][-_MAX_CUSUM_HISTORY:]
+            assessment_err = (
+                curr_latency if (from_matched and to_matched) else abs(comp_to_err)
+            )
             assessment = StudentMasteryEngine.assess_transition(
                 chord_from=from_chord,
                 chord_to=to_chord,
-                timing_error_ms=timing_err,
+                timing_error_ms=assessment_err,
                 voicing_completeness=voicing_comp,
                 overall_accuracy=norm_acc,
                 prior_mastery=mastery_row.p_known,
@@ -257,13 +286,12 @@ class TakePersistenceAdapter:
                 interval_days=mastery_row.sm2_interval_days,
                 latency_history=pair_history or None,
             )
-            latency_history_by_pair[pair_key].append(abs(timing_err))
+            latency_history_by_pair[pair_key].append(curr_latency)
 
             mastery_row.p_known = round(assessment.posterior_mastery_probability, 4)
             mastery_row.is_mastered = assessment.is_mastered
             mastery_row.opportunities += 1
 
-            curr_latency = abs(timing_err)
             if mastery_row.opportunities <= 1 or mastery_row.ewma_latency_ms == 0.0:
                 mastery_row.ewma_latency_ms = round(curr_latency, 2)
             else:
@@ -285,14 +313,14 @@ class TakePersistenceAdapter:
 
             is_transition_success = (
                 to_matched
-                and abs(timing_err) <= _TRANSITION_SUCCESS_TIMING_MS
+                and assessment_err <= _TRANSITION_SUCCESS_TIMING_MS
                 and voicing_comp >= _TRANSITION_SUCCESS_VOICING
             )
             cls._apply_bandit_update(
                 mastery_row,
                 active_drill=active_drill,
                 is_transition_success=is_transition_success,
-                timing_err=timing_err,
+                timing_err=comp_to_err,
                 voicing_comp=voicing_comp,
             )
             session.add(mastery_row)
@@ -318,7 +346,14 @@ class TakePersistenceAdapter:
             pattern_row = habits_cache.get(h_key)
             if pattern_row is not None:
                 pattern_row.evidence_count += habit.get("evidence_count", 1)
-                pattern_row.status = habit.get("status", "emerging")
+                if (
+                    pattern_row.status == "active"
+                    or habit.get("status") == "active"
+                    or pattern_row.evidence_count >= 4
+                ):
+                    pattern_row.status = "active"
+                else:
+                    pattern_row.status = habit.get("status", pattern_row.status or "emerging")
                 session.add(pattern_row)
             else:
                 new_pat = HabitPattern(

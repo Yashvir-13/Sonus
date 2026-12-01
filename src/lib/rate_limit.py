@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
@@ -10,10 +11,11 @@ from typing import TYPE_CHECKING
 
 import anyio
 from src.lib.audio.validation import DEFAULT_MAX_AUDIO_SIZE_BYTES
-from src.lib.exception import PayloadTooLarge, TooManyRequests
+from src.lib.exception import PayloadTooLarge, TooManyRequests, Unprocessable
 
 if TYPE_CHECKING:
     from starlette.datastructures import UploadFile as StarletteUploadFile
+    from starlette.requests import Request as StarletteRequest
 
 DEFAULT_UPLOAD_CHUNK_SIZE = 64 * 1024  # 64 KiB
 DEFAULT_MAX_CONCURRENT_ML_JOBS = 2
@@ -54,6 +56,40 @@ async def read_bounded_upload(
         buffer.extend(chunk)
 
     return bytes(buffer)
+
+
+async def read_bounded_json_body(
+    request: StarletteRequest,
+    max_bytes: int = DEFAULT_MAX_JSON_BODY_BYTES,
+) -> object:
+    """Stream a JSON request body and abort with 413 if over ``max_bytes``."""
+    raw_len = request.headers.get("content-length")
+    if raw_len:
+        try:
+            declared = int(raw_len.strip())
+        except ValueError:
+            declared = 0
+        if declared > max_bytes:
+            msg = (
+                f"JSON body size ({declared} bytes) exceeds maximum allowed "
+                f"({max_bytes} bytes)"
+            )
+            raise PayloadTooLarge(msg)
+
+    buffer = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        if len(buffer) + len(chunk) > max_bytes:
+            msg = f"JSON body exceeds maximum allowed size ({max_bytes} bytes)"
+            raise PayloadTooLarge(msg)
+        buffer.extend(chunk)
+
+    try:
+        return json.loads(buffer.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        msg = "Invalid JSON request body"
+        raise Unprocessable(msg) from exc
 
 
 class SlidingWindowRateLimiter:

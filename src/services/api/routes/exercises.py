@@ -6,8 +6,8 @@ import json
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import or_, select
+from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 from src.lib.auth.clerk import ClerkIdentityDep, OptionalClerkIdentityDep
@@ -34,8 +34,29 @@ NAMED_DIFFICULTIES: dict[str, tuple[int, int]] = {
 router = APIRouter(prefix="/exercises", tags=["Exercises"])
 
 
+def _slim_progression_json(raw_json: str) -> str:
+    """Return compact summary metadata JSON without full per-measure event arrays."""
+    try:
+        parsed = json.loads(raw_json)
+        if isinstance(parsed, dict):
+            chords = parsed.get("chords", [])
+            summary = {
+                "key": parsed.get("key", "C Major"),
+                "time_signature": parsed.get("time_signature", "4/4"),
+                "default_tempo_bpm": parsed.get("default_tempo_bpm"),
+                "chord_count": len(chords) if isinstance(chords, list) else 0,
+            }
+            return json.dumps(summary)
+        if isinstance(parsed, list):
+            return json.dumps({"chord_count": len(parsed)})
+    except (ValueError, TypeError):
+        pass
+    return "{}"
+
+
 @router.get("", response_model=list[ExerciseRead])
 async def get_exercises(
+    response: Response,
     session: Annotated[AsyncSession, Depends(get_session)],
     identity: OptionalClerkIdentityDep,
     instrument: Annotated[
@@ -55,9 +76,13 @@ async def get_exercises(
         str | None,
         Query(description="Search keywords in title or description"),
     ] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[Exercise]:
+    include_progression: Annotated[
+        bool,
+        Query(description="Include full chord/note progression JSON in list results"),
+    ] = True,
+) -> list[ExerciseRead]:
     """Return public and caller-owned exercises matching filters."""
     query = select(Exercise)
     if identity is not None:
@@ -86,12 +111,45 @@ async def get_exercises(
     if search:
         query = query.where(col(Exercise.title).ilike(f"%{search}%"))
 
+    total_count = int(
+        (await session.execute(select(func.count()).select_from(query.subquery()))).scalar()
+        or 0
+    )
+    response.headers["X-Total-Count"] = str(total_count)
+    response.headers["X-Limit"] = str(limit)
+    response.headers["X-Offset"] = str(offset)
+
     result = await session.execute(
         query.order_by(col(Exercise.difficulty), col(Exercise.title))
         .limit(limit)
         .offset(offset),
     )
-    return list(result.scalars().all())
+    rows = list(result.scalars().all())
+    if include_progression:
+        return [
+            ExerciseRead(
+                id=row.id,
+                title=row.title,
+                description=row.description,
+                instrument=row.instrument,
+                tempo_bpm=row.tempo_bpm,
+                difficulty=row.difficulty,
+                progression_json=row.progression_json,
+            )
+            for row in rows
+        ]
+    return [
+        ExerciseRead(
+            id=row.id,
+            title=row.title,
+            description=row.description,
+            instrument=row.instrument,
+            tempo_bpm=row.tempo_bpm,
+            difficulty=row.difficulty,
+            progression_json=_slim_progression_json(row.progression_json),
+        )
+        for row in rows
+    ]
 
 
 @router.get("/{exercise_id}", response_model=ExerciseDetailRead)
