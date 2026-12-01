@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
-import { BUILTIN_FULL_SONGS } from '@/lib/music/song-catalog'
+import { BUILTIN_SONG_SUMMARIES } from '@/lib/music/song-catalog-index'
 import { type ExerciseDto } from '@/api/sessions'
 import { Search, Music, ArrowRight, X, Sparkles } from 'lucide-react'
 
@@ -25,7 +25,7 @@ export function StudioSessionSelector({
   const pointerStartedOutsideRef = useRef(false)
 
   const baseSongs =
-    availableExercises && availableExercises.length > 0 ? availableExercises : BUILTIN_FULL_SONGS
+    availableExercises && availableExercises.length > 0 ? availableExercises : BUILTIN_SONG_SUMMARIES
 
   const [selectedSong, setSelectedSong] = useState<ExerciseDto>(() => {
     if (currentSongId) {

@@ -427,7 +427,7 @@ export function ProgressDashboardPage({
 
               <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
 
-                <span>MEAN TRANSITION LATENCY</span>
+                <span>MEAN TIMING OFFSET</span>
 
                 <Clock className="size-4 text-amber-500" />
 

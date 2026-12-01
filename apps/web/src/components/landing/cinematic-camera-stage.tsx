@@ -12,7 +12,7 @@ import {
   Music,
 } from 'lucide-react'
 import { PracticeAudioEngine } from '@/lib/audio/practice-audio-engine'
-import { BUILTIN_FULL_SONGS } from '@/lib/music/song-catalog'
+import { BUILTIN_SONG_SUMMARIES, type BuiltinSongSummary } from '@/lib/music/song-catalog-index'
 import { resolveChordVoicing } from '@/lib/music/chord-voicings'
 import { ActiveVoicingDisplay } from '@/components/practice/active-voicing-display'
 import type { ExerciseDto } from '@/api/sessions'
@@ -21,7 +21,6 @@ import { EngravedScoreSheet } from './engraved-score-sheet'
 import {
   ACT_OPACITY_WINDOWS,
   LANDING_ACT_WAYPOINTS,
-  LANDING_SNAP_RATIOS,
   resolveActiveActIndex,
   computePointerParallax,
   computeForegroundParallax,
@@ -81,7 +80,6 @@ export function CinematicCameraStage({
   const prefersReduced = useReducedMotion()
   const audioRef = useRef<PracticeAudioEngine | null>(null)
   const scrollTriggerRef = useRef<ScrollTrigger | null>(null)
-  const suppressSnapUntilRef = useRef<number>(0)
 
   const [scrollProgressValue, setScrollProgressValue] = useState(0)
   const [activeMovementIdx, setActiveMovementIdx] = useState(0)
@@ -110,7 +108,6 @@ export function CinematicCameraStage({
   const jumpToRatio = useCallback(
     (ratio: number) => {
       if (!containerRef.current) return
-      suppressSnapUntilRef.current = Date.now() + 750
       const activeSt = scrollTriggerRef.current
       const clamped = Math.max(0, Math.min(1, ratio))
       const targetY =
@@ -189,26 +186,7 @@ export function CinematicCameraStage({
           trigger: containerRef.current,
           start: 'top top',
           end: 'bottom bottom',
-          scrub: 0.12,
-          snap: {
-            snapTo: (value: number) => {
-              if (Date.now() < suppressSnapUntilRef.current) return value
-              let closest = LANDING_SNAP_RATIOS[0] ?? 0
-              let minDiff = Math.abs(value - closest)
-              for (const candidate of LANDING_SNAP_RATIOS) {
-                const diff = Math.abs(value - candidate)
-                if (diff < minDiff) {
-                  minDiff = diff
-                  closest = candidate
-                }
-              }
-              return closest
-            },
-            directional: false,
-            duration: { min: 0.18, max: 0.4 },
-            delay: 0.18,
-            ease: 'power2.inOut',
-          },
+          scrub: true,
           onUpdate: (self) => {
             const p = self.progress
             setScrollProgressValue(p)
@@ -458,11 +436,11 @@ export function CinematicCameraStage({
         .to(
           act4Ref.current,
           {
-            y: -16,
+            y: -36,
             ease: 'power1.in',
-            duration: (w4!.fadeOutEnd ?? 0.83) - (w4!.fadeOutStart ?? 0.75),
+            duration: (w4!.fadeOutEnd ?? 0.808) - (w4!.fadeOutStart ?? 0.775),
           },
-          w4!.fadeOutStart ?? 0.75
+          w4!.fadeOutStart ?? 0.775
         )
 
       // ACT 5 overlapping entrance (0.76 -> 0.84 -> 1.00)
@@ -580,13 +558,13 @@ export function CinematicCameraStage({
     }
   }
 
-  const filteredSongs = BUILTIN_FULL_SONGS.filter(
+  const filteredSongs = BUILTIN_SONG_SUMMARIES.filter(
     (s) => s.instrument.toLowerCase() === selectedInstrument
   )
   const currentSong: ExerciseDto =
-    BUILTIN_FULL_SONGS.find((s) => s.id === selectedSongId) ||
+    BUILTIN_SONG_SUMMARIES.find((s) => s.id === selectedSongId) ||
     filteredSongs[0] ||
-    BUILTIN_FULL_SONGS[0]
+    BUILTIN_SONG_SUMMARIES[0]
 
   if (prefersReduced) {
     return (
@@ -1016,7 +994,9 @@ export function CinematicCameraStage({
             ref={act4Ref}
             data-testid="landing-act-4"
             className={`absolute inset-0 flex flex-col justify-center px-6 sm:px-10 xl:pl-52 xl:pr-12 pt-14 will-change-[transform,opacity] ${
-              activeMovementIdx === 3 ? 'pointer-events-auto z-20' : 'pointer-events-none z-10'
+              activeMovementIdx === 3 && scrollProgressValue < 0.788
+                ? 'pointer-events-auto z-20'
+                : 'pointer-events-none z-10'
             }`}
           >
             {/* Mid-Left Open Narrative — Right Frame Holds Guitar, Sunbeams & Metronome */}
@@ -1083,11 +1063,13 @@ export function CinematicCameraStage({
           <div
             ref={act5Ref}
             data-testid="landing-act-5"
-            className={`absolute inset-0 flex items-end justify-center px-4 sm:px-6 xl:pl-52 xl:pr-10 2xl:px-12 pb-6 sm:pb-10 pt-16 will-change-[transform,opacity] ${
-              activeMovementIdx === 4 ? 'pointer-events-auto z-20' : 'pointer-events-none z-10'
+            className={`absolute inset-0 flex items-center justify-center px-4 sm:px-6 xl:pl-52 xl:pr-10 2xl:px-12 pb-6 pt-16 will-change-[transform,opacity] ${
+              activeMovementIdx === 4 || scrollProgressValue >= 0.788
+                ? 'pointer-events-auto z-30'
+                : 'pointer-events-none z-10'
             }`}
           >
-            <div className="w-full max-w-6xl rounded-2xl border border-zinc-200/90 dark:border-zinc-800/80 bg-white/92 dark:bg-[#121215]/92 backdrop-blur-md p-4 sm:p-6 flex flex-col gap-3.5 max-h-[76vh] overflow-y-auto shadow-sm">
+            <div className="w-full max-w-6xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-4 sm:p-6 flex flex-col gap-3.5 max-h-[76vh] overflow-y-auto shadow-md">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div className="min-w-0">
                   <div className="text-xs font-mono text-amber-600 dark:text-amber-500 font-semibold">
@@ -1143,11 +1125,11 @@ export function CinematicCameraStage({
                       type="button"
                       onClick={() => {
                         setSelectedInstrument('piano')
-                        const isAlreadyPiano = BUILTIN_FULL_SONGS.some(
+                        const isAlreadyPiano = BUILTIN_SONG_SUMMARIES.some(
                           (s) => s.id === selectedSongId && s.instrument.toLowerCase() === 'piano'
                         )
                         if (!isAlreadyPiano) {
-                          const firstPiano = BUILTIN_FULL_SONGS.find((s) => s.instrument.toLowerCase() === 'piano')
+                          const firstPiano = BUILTIN_SONG_SUMMARIES.find((s) => s.instrument.toLowerCase() === 'piano')
                           if (firstPiano) {
                             setSelectedSongId(firstPiano.id)
                             onSelectPiece?.(firstPiano.title, firstPiano.id)
@@ -1166,13 +1148,13 @@ export function CinematicCameraStage({
                       type="button"
                       onClick={() => {
                         setSelectedInstrument('guitar')
-                        const isAlreadyGuitar = BUILTIN_FULL_SONGS.some(
+                        const isAlreadyGuitar = BUILTIN_SONG_SUMMARIES.some(
                           (s) => s.id === selectedSongId && s.instrument.toLowerCase() === 'guitar'
                         )
                         if (!isAlreadyGuitar) {
                           const preferredGuitar =
-                            BUILTIN_FULL_SONGS.find((s) => s.id === 'ex_guitar_knockin') ||
-                            BUILTIN_FULL_SONGS.find((s) => s.instrument.toLowerCase() === 'guitar')
+                            BUILTIN_SONG_SUMMARIES.find((s) => s.id === 'ex_guitar_knockin') ||
+                            BUILTIN_SONG_SUMMARIES.find((s) => s.instrument.toLowerCase() === 'guitar')
                           if (preferredGuitar) {
                             setSelectedSongId(preferredGuitar.id)
                             onSelectPiece?.(preferredGuitar.title, preferredGuitar.id)
@@ -1211,7 +1193,7 @@ export function CinematicCameraStage({
                             <div className="font-brand font-bold text-sm truncate">{song.title}</div>
                             <div className="text-[11px] font-mono text-zinc-500 mt-0.5 tabular-nums">
                               {song.progression?.key || 'Standard'} · {song.tempo_bpm} BPM ·{' '}
-                              {song.progression?.chords?.length ?? 8} Measures
+                              {(song as BuiltinSongSummary).chordCount ?? song.progression?.chords?.length ?? 8} Measures
                             </div>
                           </div>
                           <span className="font-mono text-[10px] text-amber-600 dark:text-amber-500 font-bold shrink-0">

@@ -29,24 +29,36 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id: string) {
-          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+          const normId = id.replace(/\\/g, '/')
+          if (normId.includes('node_modules/react/') || normId.includes('node_modules/react-dom/')) {
             return 'vendor-react'
           }
-          if (id.includes('node_modules/@clerk/')) {
+          if (normId.includes('node_modules/@clerk/')) {
             return 'vendor-clerk'
           }
           if (
-            id.includes('node_modules/motion/') ||
-            id.includes('node_modules/lenis/') ||
-            id.includes('node_modules/gsap/')
+            normId.includes('node_modules/motion/') ||
+            normId.includes('node_modules/lenis/') ||
+            normId.includes('node_modules/gsap/')
           ) {
             return 'vendor-motion'
           }
-          if (id.includes('node_modules/vexflow/')) {
+          if (normId.includes('node_modules/vexflow/')) {
             return 'vendor-vexflow'
           }
-          if (id.includes('node_modules/lucide-react/')) {
+          if (normId.includes('node_modules/lucide-react/')) {
             return 'vendor-icons'
+          }
+          if (normId.endsWith('/src/lib/music/song-catalog.ts')) {
+            return 'music-catalog'
+          }
+          if (
+            normId.endsWith('/src/lib/music/chord-voicings.ts') ||
+            normId.endsWith('/src/lib/music/song-catalog-index.ts') ||
+            normId.includes('node_modules/@tonaljs/') ||
+            normId.includes('node_modules/tonal/')
+          ) {
+            return 'chord-voicings'
           }
         },
       },

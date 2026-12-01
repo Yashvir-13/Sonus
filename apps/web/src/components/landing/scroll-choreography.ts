@@ -104,11 +104,11 @@ export type ActOpacityWindow = {
  * (0.13, 0.34, 0.57, 0.80) so no scroll position ever produces a blank stage.
  */
 export const ACT_OPACITY_WINDOWS: readonly ActOpacityWindow[] = [
-  { fadeInStart: 0, fadeInEnd: 0, fadeOutStart: 0.09, fadeOutEnd: 0.135 },
-  { fadeInStart: 0.105, fadeInEnd: 0.14, fadeOutStart: 0.30, fadeOutEnd: 0.345 },
-  { fadeInStart: 0.315, fadeInEnd: 0.35, fadeOutStart: 0.525, fadeOutEnd: 0.57 },
-  { fadeInStart: 0.54, fadeInEnd: 0.575, fadeOutStart: 0.75, fadeOutEnd: 0.795 },
-  { fadeInStart: 0.765, fadeInEnd: 0.80 },
+  { fadeInStart: 0, fadeInEnd: 0, fadeOutStart: 0.105, fadeOutEnd: 0.14 },
+  { fadeInStart: 0.12, fadeInEnd: 0.155, fadeOutStart: 0.315, fadeOutEnd: 0.35 },
+  { fadeInStart: 0.33, fadeInEnd: 0.365, fadeOutStart: 0.545, fadeOutEnd: 0.58 },
+  { fadeInStart: 0.56, fadeInEnd: 0.595, fadeOutStart: 0.76, fadeOutEnd: 0.795 },
+  { fadeInStart: 0.778, fadeInEnd: 0.805 },
 ]
 
 export function resolveActOpacity(actIndex: number, progress: number): number {
@@ -143,7 +143,7 @@ export function resolveActiveActIndex(progress: number): number {
   if (p < 0.13) return 0
   if (p < 0.34) return 1
   if (p < 0.57) return 2
-  if (p < 0.8) return 3
+  if (p < 0.788) return 3
   return 4
 }
 

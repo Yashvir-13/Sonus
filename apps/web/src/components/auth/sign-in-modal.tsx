@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { SignIn, SignUp } from '@clerk/react'
+import { ClerkLoaded, ClerkLoading, SignIn, SignUp } from '@clerk/react'
 import { X } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -196,25 +196,47 @@ export function SignInModal({
                   header: 'hidden',
                   headerTitle: 'hidden',
                   headerSubtitle: 'hidden',
-                  footer: 'bg-transparent border-t border-zinc-200 dark:border-zinc-800/80 pt-3 mt-2',
-                  footerAction: 'hidden',
+                  footer: { display: 'none' },
+                  footerAction: { display: 'none' },
+                  footerActionText: { display: 'none' },
+                  footerActionLink: { display: 'none' },
+                  footerAction__signIn: { display: 'none' },
+                  footerAction__signUp: { display: 'none' },
                 },
               }
 
-              return authMode === 'sign-in' ? (
-                <SignIn
-                  routing="hash"
-                  fallbackRedirectUrl={returnUrl}
-                  forceRedirectUrl={returnUrl}
-                  appearance={clerkAppearance}
-                />
-              ) : (
-                <SignUp
-                  routing="hash"
-                  fallbackRedirectUrl={returnUrl}
-                  forceRedirectUrl={returnUrl}
-                  appearance={clerkAppearance}
-                />
+              return (
+                <div className="w-full min-h-[210px]">
+                  <ClerkLoading>
+                    <div
+                      aria-label="Loading sign in form"
+                      className="space-y-4 animate-pulse py-2"
+                    >
+                      <div className="space-y-2">
+                        <div className="h-3 w-24 rounded bg-zinc-200 dark:bg-zinc-800" />
+                        <div className="h-10 w-full rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800" />
+                      </div>
+                      <div className="h-10 w-full rounded-lg bg-amber-500/30" />
+                    </div>
+                  </ClerkLoading>
+                  <ClerkLoaded>
+                    {authMode === 'sign-in' ? (
+                      <SignIn
+                        routing="hash"
+                        fallbackRedirectUrl={returnUrl}
+                        forceRedirectUrl={returnUrl}
+                        appearance={clerkAppearance}
+                      />
+                    ) : (
+                      <SignUp
+                        routing="hash"
+                        fallbackRedirectUrl={returnUrl}
+                        forceRedirectUrl={returnUrl}
+                        appearance={clerkAppearance}
+                      />
+                    )}
+                  </ClerkLoaded>
+                </div>
               )
             })()}
           </div>

@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense, startTransition } from 'react'
-import { MotionConfig, AnimatePresence, motion } from 'motion/react'
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
+import { MotionConfig } from 'motion/react'
 import { UserButton } from '@clerk/react'
 import { SignInModal } from '@/components/auth/sign-in-modal'
 import { AuthShell } from '@/components/auth/auth-shell'
@@ -12,7 +12,11 @@ import {
   type AdaptiveExerciseRecommendation,
 } from '@/lib/adaptive/recommendation-engine'
 import { MusicianLoadingScreen } from '@/components/ui/loading-screen'
-import { BUILTIN_FULL_SONGS, ALL_BUILTIN_EXERCISES } from '@/lib/music/song-catalog'
+import {
+  BUILTIN_SONG_SUMMARIES,
+  ALL_BUILTIN_SUMMARIES,
+  createChordDrillExercise,
+} from '@/lib/music/song-catalog-index'
 import {
   fetchExercises,
   fetchMe,
@@ -128,7 +132,7 @@ export function exerciseIdToSlug(id: string): string {
 /**
  * Resolves a URL slug to an internal exercise ID from available catalogue items.
  */
-export function slugToExerciseId(slug: string, available: ExerciseDto[] = BUILTIN_FULL_SONGS): string | undefined {
+export function slugToExerciseId(slug: string, available: ExerciseDto[] = BUILTIN_SONG_SUMMARIES): string | undefined {
   const normalized = slug.toLowerCase().trim()
   if (normalized === 'house-of-the-rising-sun' || normalized === 'rising-sun' || normalized === 'the-house-of-the-rising-sun') {
     return 'ex_guitar_rising_sun'
@@ -234,7 +238,6 @@ export function slugToExerciseId(slug: string, available: ExerciseDto[] = BUILTI
   return undefined
 }
 
-import { createChordDrillExercise } from '@/lib/music/song-catalog'
 export { createChordDrillExercise }
 
 /**
@@ -242,7 +245,7 @@ export { createChordDrillExercise }
  */
 export function parseRouteFromPath(
   pathname: string,
-  available: ExerciseDto[] = BUILTIN_FULL_SONGS
+  available: ExerciseDto[] = BUILTIN_SONG_SUMMARIES
 ): { view: AppViewMode; songId?: string } {
   const clean = pathname.replace(/\/+$/, '').toLowerCase()
   if (!clean || clean === '' || clean === '/home') {
@@ -311,7 +314,7 @@ export default function App({
   // Read initial route from browser URL location (supports direct links and reloads)
   const initialRoute = useMemo(() => {
     if (typeof window !== 'undefined' && window.location.pathname && window.location.pathname !== '/') {
-      return parseRouteFromPath(window.location.pathname, BUILTIN_FULL_SONGS)
+      return parseRouteFromPath(window.location.pathname, BUILTIN_SONG_SUMMARIES)
     }
     return { view: initialView, songId: undefined }
   }, [initialView])
@@ -345,9 +348,9 @@ export default function App({
         .replace(/_/g, ' ')
       const chordSymbol = rawChord.charAt(0).toUpperCase() + rawChord.slice(1)
       const drill = createChordDrillExercise(chordSymbol)
-      return [...ALL_BUILTIN_EXERCISES, drill]
+      return [...ALL_BUILTIN_SUMMARIES, drill]
     }
-    return ALL_BUILTIN_EXERCISES
+    return ALL_BUILTIN_SUMMARIES
   })
   const [userStats, setUserStats] = useState<UserStatsDto | null>(null)
   const [userHabits, setUserHabits] = useState<HabitPatternDto[]>([])
@@ -374,7 +377,7 @@ export default function App({
   const initialResolvedSong = useMemo(
     () =>
       availableExercises.find((s) => s.id === selectedSongId) ??
-      BUILTIN_FULL_SONGS.find((s) => s.id === selectedSongId),
+      BUILTIN_SONG_SUMMARIES.find((s) => s.id === selectedSongId),
     // Computed cleanly for initial instrument state fallback on first render
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -395,7 +398,7 @@ export default function App({
   const selectedSong = useMemo(() => {
     const found =
       availableExercises.find((s) => s.id === selectedSongId) ??
-      BUILTIN_FULL_SONGS.find((s) => s.id === selectedSongId)
+      BUILTIN_SONG_SUMMARIES.find((s) => s.id === selectedSongId)
     if (found) return found
 
     if (selectedSongId?.startsWith('drill_chord_')) {
@@ -409,9 +412,9 @@ export default function App({
 
     return (
       availableExercises.find((s) => s.id === 'ex_guitar_knockin') ??
-      BUILTIN_FULL_SONGS.find((s) => s.id === 'ex_guitar_knockin') ??
+      BUILTIN_SONG_SUMMARIES.find((s) => s.id === 'ex_guitar_knockin') ??
       availableExercises[0] ??
-      BUILTIN_FULL_SONGS[0]
+      BUILTIN_SONG_SUMMARIES[0]
     )
   }, [availableExercises, selectedSongId, studioPrefs.defaultInstrument])
 
@@ -437,7 +440,7 @@ export default function App({
     try {
       if (!isSignedIn) {
         try {
-          const exercisesRes = await fetchExercises()
+          const exercisesRes = await fetchExercises(undefined, { limit: 50, includeProgression: false })
           if (exercisesRes && exercisesRes.length > 0) {
             setAvailableExercises((prev) => {
               const drills = prev.filter((e) => e.id.startsWith('drill_chord_'))
@@ -460,14 +463,14 @@ export default function App({
 
       // Step 1: Fast initial hydration (exercises + user profile)
       const [exercisesRes, meRes] = await Promise.allSettled([
-        fetchExercises(),
+        fetchExercises(undefined, { limit: 50, includeProgression: false }),
         fetchMe(),
       ])
 
       const loadedExercises =
         exercisesRes.status === 'fulfilled' && exercisesRes.value.length > 0
           ? exercisesRes.value
-          : BUILTIN_FULL_SONGS
+          : BUILTIN_SONG_SUMMARIES
       setAvailableExercises((prev) => {
         const drills = prev.filter((e) => e.id.startsWith('drill_chord_'))
         const existingIds = new Set(loadedExercises.map((e) => e.id))
@@ -578,11 +581,10 @@ export default function App({
     }
   }, [loadBackendData])
 
-  // Preload lazy route modules once the initial frame settles so tab transitions never flash a spinner
+  // Preload lightweight secondary route chunks cleanly once initial frame settles
   useEffect(() => {
     if (typeof window === 'undefined') return
     const timer = window.setTimeout(() => {
-      void import('@/components/practice/practice-studio-cockpit')
       void import('@/components/theory/chords-scales-page')
       void import('@/components/tuner/guitar-tuner-page')
       void import('@/components/progress/progress-dashboard-page')
@@ -676,7 +678,7 @@ export default function App({
       }
       const found =
         availableExercises.find((s) => s.id === songId) ??
-        BUILTIN_FULL_SONGS.find((s) => s.id === songId)
+        BUILTIN_SONG_SUMMARIES.find((s) => s.id === songId)
       if (found?.instrument) {
         setPracticeInstrument(found.instrument.toLowerCase() === 'guitar' ? 'guitar' : 'piano')
         setPrevSyncedSongId(found.id)
@@ -813,13 +815,11 @@ export default function App({
       }
     }
 
-    startTransition(() => {
-      setActiveView(view)
-      if (targetSongId) {
-        setSelectedSongId(targetSongId)
-        syncInstrumentForSongId(targetSongId)
-      }
-    })
+    setActiveView(view)
+    if (targetSongId) {
+      setSelectedSongId(targetSongId)
+      syncInstrumentForSongId(targetSongId)
+    }
   }, [selectedSongId, syncInstrumentForSongId])
 
   const handleSelectSong = useCallback((songId: string) => {
@@ -872,10 +872,10 @@ export default function App({
       {activeView !== 'landing' && (
         <header
           data-testid="global-navigation-header"
-          className="sticky top-0 z-40 w-full min-h-14 lg:h-14 py-2 lg:py-0 bg-white/95 dark:bg-[#111114]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-4 font-sans shrink-0 overflow-visible"
+          className="sticky top-0 z-40 w-full min-h-14 xl:h-14 py-2 xl:py-0 bg-white/95 dark:bg-[#111114]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 xl:gap-3 font-sans shrink-0 overflow-visible"
         >
           {/* Zone 1: Brand, Repertoire Selector & Hideable Studio Setup */}
-          <div className="order-1 flex items-center gap-2 sm:gap-3 min-w-0 shrink">
+          <div className="order-1 flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
             <button
               type="button"
               onClick={() => navigateToView('landing')}
@@ -893,7 +893,7 @@ export default function App({
                   type="button"
                   data-testid="open-repertoire-drawer"
                   onClick={() => setIsRepertoireOpen(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8F8F6] dark:bg-[#18181C] hover:border-amber-500 border border-zinc-300 dark:border-zinc-800 text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100 transition-all cursor-pointer truncate max-w-[96px] sm:max-w-[170px] lg:max-w-[220px]"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8F8F6] dark:bg-[#18181C] hover:border-amber-500 border border-zinc-300 dark:border-zinc-800 text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100 transition-all cursor-pointer truncate max-w-[96px] sm:max-w-[140px] 2xl:max-w-[200px]"
                   title="Change piece / repertoire"
                 >
                   <span className="text-amber-600 dark:text-amber-400 truncate">
@@ -1049,8 +1049,8 @@ export default function App({
             )}
           </div>
 
-          {/* Zone 2: Navigation Tabs with shared layoutId underline */}
-          <nav className="order-3 lg:order-2 w-full lg:w-auto flex items-center justify-start sm:justify-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-mono overflow-x-auto scrollbar-none pb-0.5 lg:pb-0">
+          {/* Zone 2: Navigation Tabs with crisp instant active indicator */}
+          <nav className="order-3 xl:order-2 w-full xl:w-auto xl:shrink-0 flex items-center justify-start sm:justify-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-mono overflow-x-auto xl:overflow-visible scrollbar-none pb-0.5 xl:pb-0">
             {(
               [
                 { id: 'practice', testId: 'nav-pill-practice', label: 'Practice', shortLabel: 'Studio', icon: Music },
@@ -1068,31 +1068,28 @@ export default function App({
                     key={tab.id}
                     type="button"
                     data-testid={tab.testId}
+                    onMouseEnter={() => {
+                      if (tab.id === 'practice') {
+                        void import('@/components/practice/practice-studio-cockpit')
+                      }
+                    }}
                     onClick={() => navigateToView(tab.id)}
-                    className={`relative px-2 sm:px-3 py-1 rounded-lg font-bold flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`relative px-2 sm:px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 sm:gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer border ${
                       isActive
-                        ? 'text-zinc-950 dark:text-zinc-100'
-                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                        ? 'bg-amber-500/20 border-amber-500/60 text-zinc-950 dark:text-zinc-100'
+                        : 'border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50'
                     }`}
                   >
-                    {isActive && (
-                      <motion.span
-                        layoutId="global-nav-active-tab"
-                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-0 rounded-lg bg-amber-500/20 dark:bg-amber-500/20 border border-amber-500/60"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <Icon className={`relative z-10 size-3.5 shrink-0 ${isActive ? 'text-amber-600 dark:text-amber-400' : ''}`} />
-                    <span className="relative z-10 hidden sm:inline">{tab.label}</span>
-                    <span className="relative z-10 sm:hidden">{tab.shortLabel}</span>
+                    <Icon className={`size-3.5 shrink-0 ${isActive ? 'text-amber-600 dark:text-amber-400' : ''}`} />
+                    <span className="hidden sm:inline">{tab.label}</span>
+                    <span className="sm:hidden">{tab.shortLabel}</span>
                   </button>
                 )
               })}
           </nav>
 
           {/* Zone 3: Studio Settings, Theme & User */}
-          <div className="order-2 lg:order-3 ml-auto lg:ml-0 flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="order-2 xl:order-3 ml-auto xl:ml-0 flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="open-settings-modal-btn"
@@ -1114,7 +1111,6 @@ export default function App({
         </header>
       )}
 
-      <AnimatePresence mode="wait">
       <Suspense
         fallback={
           <MusicianLoadingScreen
@@ -1125,14 +1121,7 @@ export default function App({
         }
       >
       {activeView === 'landing' && (
-        <motion.div
-          key="view-landing"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-        >
-          <LandingPage
+        <LandingPage
             onEnterStudio={(songId) => {
               const chosen = songId || selectedSongId
               if (songId) {
@@ -1156,17 +1145,9 @@ export default function App({
             isSignedIn={isSignedIn}
             userButtonSlot={effectiveUserButtonSlot}
           />
-        </motion.div>
       )}
 
       {activeView === 'practice' && (
-        <motion.div
-          key="view-practice"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        >
         <PracticeStudioCockpit
           embedded={true}
           isSignedIn={isSignedIn}
@@ -1194,48 +1175,24 @@ export default function App({
           userButtonSlot={effectiveUserButtonSlot}
           studioPrefs={studioPrefs}
         />
-        </motion.div>
       )}
 
       {activeView === 'theory' && (
-        <motion.div
-          key="view-theory"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        >
         <ChordsScalesPage
           onBackToLanding={() => navigateToView('landing')}
           onOpenPracticeWithChord={handleLaunchChordDrill}
         />
-        </motion.div>
       )}
 
       {activeView === 'tuner' && (
-        <motion.div
-          key="view-tuner"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        >
         <GuitarTunerPage
           onBackToLanding={() => navigateToView('landing')}
           onOpenStudio={() => navigateToView('practice')}
           concertPitchHz={studioPrefs.concertPitchHz}
         />
-        </motion.div>
       )}
 
       {activeView === 'progress' && (
-        <motion.div
-          key="view-progress"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        >
         <ProgressDashboardPage
           transitions={transitions}
           sessionHistory={sessionHistory}
@@ -1250,17 +1207,9 @@ export default function App({
           onOpenCommunity={() => navigateToView('community')}
           userButtonSlot={effectiveUserButtonSlot}
         />
-        </motion.div>
       )}
 
       {activeView === 'community' && (
-        <motion.div
-          key="view-community"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        >
         <PeerComparisonPage
           userAccuracyPct={userStats ? (userStats.overall_accuracy_pct <= 1.0 ? userStats.overall_accuracy_pct * 100 : userStats.overall_accuracy_pct) : latestSession?.accuracyPct}
           userMeanLatencyMs={userStats ? Math.round(Math.abs(userStats.avg_timing_error_ms)) : latestSession?.avgLatencyMs}
@@ -1281,10 +1230,8 @@ export default function App({
           }}
           userButtonSlot={effectiveUserButtonSlot}
         />
-        </motion.div>
       )}
       </Suspense>
-      </AnimatePresence>
 
       <SettingsModal
         isOpen={isSettingsModalOpen}

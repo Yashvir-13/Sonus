@@ -1,5 +1,5 @@
 import { apiBaseUrl } from '@/lib/api/config'
-import { BUILTIN_FULL_SONGS } from '@/lib/music/song-catalog'
+import { BUILTIN_SONG_SUMMARIES } from '@/lib/music/song-catalog-index'
 
 export type ExerciseDto = {
   id: string
@@ -106,6 +106,7 @@ export type ChordMetricDto = {
   missed_notes: string[]
   extra_notes: string[]
   is_matched: boolean
+  status?: 'matched' | 'wrong_chord' | 'missed'
 }
 
 export type CoachingReportDto = {
@@ -148,6 +149,9 @@ export type TakeEvaluationResponse = {
   analysis_status: string
   overall_accuracy: number
   avg_timing_error_ms: number
+  estimated_setup_offset_ms?: number
+  avg_transition_lag_ms?: number
+  setup_latency_note?: string
   voicing_score: number
   chord_metrics: ChordMetricDto[]
   coaching_report: CoachingReportDto
@@ -338,11 +342,15 @@ export async function updateMe(
  */
 export async function fetchExercises(
   token?: string,
-  params?: { instrument?: string; difficulty?: string | number }
+  params?: { instrument?: string; difficulty?: string | number; includeProgression?: boolean; limit?: number }
 ): Promise<ExerciseDto[]> {
   const query = new URLSearchParams()
   if (params?.instrument) query.set('instrument', params.instrument)
   if (params?.difficulty !== undefined) query.set('difficulty', String(params.difficulty))
+  if (params?.limit !== undefined) query.set('limit', String(params.limit))
+  if (params?.includeProgression !== undefined) {
+    query.set('include_progression', String(params.includeProgression))
+  }
 
   const queryString = query.toString() ? `?${query.toString()}` : ''
   const res = await fetch(`${apiBaseUrl()}/api/exercises${queryString}`, {
@@ -361,13 +369,14 @@ export async function fetchExercises(
         // fallback
       }
     }
-    const builtinMatch = BUILTIN_FULL_SONGS.find(
+    const builtinMatch = BUILTIN_SONG_SUMMARIES.find(
       (b) => b.id === ex.id || b.title.toLowerCase() === ex.title.toLowerCase()
     )
+    const hasFullChords = Boolean(parsedProgression?.chords && parsedProgression.chords.length > 0)
     return {
       ...(builtinMatch || {}),
       ...ex,
-      progression: parsedProgression || builtinMatch?.progression,
+      progression: hasFullChords ? parsedProgression : builtinMatch?.progression,
     }
   })
 }

@@ -224,11 +224,24 @@ export function TakeEvaluationDrawer({
                 <span>MEASURE-BY-MEASURE CHECK</span>
                 <span>{chordMetrics.length} MEASURES</span>
               </div>
+              {evaluation?.setup_latency_note && (
+                <div
+                  data-testid="setup-latency-advisory"
+                  className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-mono text-amber-800 dark:text-amber-200"
+                >
+                  {evaluation.setup_latency_note}
+                </div>
+              )}
+
               <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80 max-h-52 overflow-y-auto font-mono text-xs">
                 {chordMetrics.map((m, idx) => {
                   const hasDrop = m.missed_notes && m.missed_notes.length > 0
                   const hasLag = m.onset_error_ms >= 80
                   const hasDrift = Math.abs(m.onset_error_ms) >= 30
+                  const isWrongChord =
+                    !m.is_matched &&
+                    (m.status === 'wrong_chord' || Boolean(m.detected_chord && m.detected_chord.trim()))
+                  const isSkippedChord = !m.is_matched && !isWrongChord
                   return (
                     <div
                       key={idx}
@@ -237,6 +250,16 @@ export function TakeEvaluationDrawer({
                       <div className="flex items-center gap-2.5">
                         <span className="text-zinc-500 text-[10px] w-8">Bar {idx + 1}</span>
                         <span className="font-bold text-zinc-900 dark:text-zinc-100">{m.expected_chord}</span>
+                        {isWrongChord && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-400 text-[10px] font-bold">
+                            Played {m.detected_chord}
+                          </span>
+                        )}
+                        {isSkippedChord && (
+                          <span className="px-1.5 py-0.5 rounded bg-zinc-500/15 border border-zinc-500/30 text-zinc-600 dark:text-zinc-400 text-[10px] font-bold">
+                            Skipped
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">

@@ -68,7 +68,7 @@ export function LandingPage({
 
   const scrollToPixelY = useCallback((targetY: number) => {
     if (lenisRef.current) {
-      lenisRef.current.scrollTo(targetY, { duration: 0.32, immediate: false })
+      lenisRef.current.scrollTo(targetY, { duration: 0.35, force: true })
     } else {
       window.scrollTo({ top: targetY, behavior: 'smooth' })
     }

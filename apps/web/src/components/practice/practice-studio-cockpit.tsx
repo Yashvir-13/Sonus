@@ -32,6 +32,8 @@ import {
 
   createSessionDrill,
 
+  fetchExerciseDetail,
+
   fetchUserHabits,
 
   ApiError,
@@ -236,9 +238,10 @@ export function PracticeStudioCockpit({
 
   const [selectedSong, setSelectedSong] = useState<ExerciseDto>(() => {
     const pool = availableExercises && availableExercises.length > 0 ? availableExercises : BUILTIN_FULL_SONGS
-    const direct =
-      pool.find((s) => s.id === initialSongId) ??
-      BUILTIN_FULL_SONGS.find((s) => s.id === initialSongId)
+    const fullDirect = initialSongId
+      ? BUILTIN_FULL_SONGS.find((s) => s.id === initialSongId)
+      : undefined
+    const direct = fullDirect ?? pool.find((s) => s.id === initialSongId)
     if (direct) return direct
 
     if (initialSongId?.startsWith('drill_chord_')) {
@@ -251,9 +254,9 @@ export function PracticeStudioCockpit({
     }
 
     return (
+      BUILTIN_FULL_SONGS[0] ??
       pool[1] ??
-      pool[0] ??
-      BUILTIN_FULL_SONGS[0]
+      pool[0]
     )
   })
 
@@ -273,7 +276,10 @@ export function PracticeStudioCockpit({
 
   useEffect(() => {
     const list = availableExercises && availableExercises.length > 0 ? availableExercises : BUILTIN_FULL_SONGS
-    let found = initialSongId ? list.find((s: ExerciseDto) => s.id === initialSongId) : undefined
+    const fullDirect = initialSongId
+      ? BUILTIN_FULL_SONGS.find((s) => s.id === initialSongId)
+      : undefined
+    let found = fullDirect ?? (initialSongId ? list.find((s: ExerciseDto) => s.id === initialSongId) : undefined)
 
     if (!found && initialSongId?.startsWith('drill_chord_')) {
       const rawChord = initialSongId
@@ -298,6 +304,39 @@ export function PracticeStudioCockpit({
       prevInitialSongIdRef.current = initialSongId
     }
   }, [initialSongId, availableExercises, initialLoopDrill, selectedSong.id, propInstrument, setInstrument])
+
+  useEffect(() => {
+    const hasDetailedChords = Boolean(
+      selectedSong.progression?.chords?.some(
+        (c) =>
+          (c.expected_pitches && c.expected_pitches.length > 0) ||
+          (c.notes && c.notes.length > 0) ||
+          Boolean(c.guitar_tabs) ||
+          Boolean(c.melody_notes && c.melody_notes.length > 0)
+      )
+    )
+    if (hasDetailedChords || selectedSong.id.startsWith('drill_chord_')) return
+
+    const builtinMatch = BUILTIN_FULL_SONGS.find((s) => s.id === selectedSong.id)
+    if (builtinMatch) {
+      setSelectedSong(builtinMatch)
+      return
+    }
+
+    let cancelled = false
+    void fetchExerciseDetail(selectedSong.id)
+      .then((detail) => {
+        if (!cancelled && detail?.progression?.chords?.length) {
+          setSelectedSong(detail)
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable detail endpoint; keep existing summary
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedSong.id, selectedSong.progression?.chords])
 
   const [internalPianoNotationMode, setInternalPianoNotationMode] = useState<'staff' | 'keys'>(
     propPianoNotationMode ?? effectivePrefs.defaultNotation ?? 'staff'
@@ -2335,7 +2374,7 @@ export function PracticeStudioCockpit({
 
               ref={measureStripRef}
 
-              className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 min-w-0 py-0.5 [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-18px),transparent)]"
+              className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 min-w-0 py-0.5 pr-2"
 
             >
 

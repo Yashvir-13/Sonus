@@ -13,7 +13,7 @@ export interface GuitarFretboardDiagramProps {
   className?: string
 }
 
-const STRING_X = [30, 56, 82, 108, 134, 160]
+const STRING_X = [34, 58, 82, 106, 130, 154]
 const INLAY_FRET_NUMBERS = [3, 5, 7, 9, 15, 17, 19, 21]
 
 /**

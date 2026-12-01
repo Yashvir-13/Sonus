@@ -52,7 +52,7 @@ export function MastheadNav({
 
       <nav
         aria-label="Primary studio sections"
-        className="hidden lg:flex items-center gap-6 text-xs font-medium text-zinc-600 dark:text-zinc-400"
+        className="hidden xl:flex items-center gap-4 2xl:gap-6 text-xs font-medium text-zinc-600 dark:text-zinc-400"
       >
         <button
           type="button"
