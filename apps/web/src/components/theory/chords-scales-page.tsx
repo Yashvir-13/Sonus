@@ -9,6 +9,7 @@ import {
   buildTheoryEntry,
   PATTERN_TEMPLATES,
 } from '@/lib/music/theory-lexicon'
+import { guitarFretsToMidi } from '@/lib/music/chord-voicings'
 import { GuitarFretboardDiagram } from '@/components/practice/guitar-fretboard-diagram'
 import { PianoKeyboardDiagram } from '@/components/practice/piano-keyboard-diagram'
 import { PracticeAudioEngine } from '@/lib/audio/practice-audio-engine'
@@ -32,10 +33,17 @@ export function ChordsScalesPage({
   const [activeTab, setActiveTab] = useState<'both' | 'guitar' | 'piano'>('both')
 
   const audioEngineRef = useRef<PracticeAudioEngine | null>(null)
+  const sequenceTimersRef = useRef<number[]>([])
+
+  const clearSequencePlayback = () => {
+    sequenceTimersRef.current.forEach((timerId) => window.clearTimeout(timerId))
+    sequenceTimersRef.current = []
+  }
 
   useEffect(() => {
     audioEngineRef.current = new PracticeAudioEngine()
     return () => {
+      clearSequencePlayback()
       audioEngineRef.current?.dispose()
       audioEngineRef.current = null
     }
@@ -64,25 +72,77 @@ export function ChordsScalesPage({
 
   // Selected entry or fallback
   const activeEntry: TheoryEntry = useMemo(() => {
-    const match = rootEntries.find((e) => e.id === selectedEntryId)
+    const match = filteredEntries.find((e) => e.id === selectedEntryId)
     if (match) return match
     if (filteredEntries.length > 0) return filteredEntries[0]!
-    return buildTheoryEntry(selectedRoot, PATTERN_TEMPLATES[0]!)
+    return rootEntries[0] ?? buildTheoryEntry(selectedRoot, PATTERN_TEMPLATES[0]!)
   }, [rootEntries, selectedEntryId, filteredEntries, selectedRoot])
+
+  const scheduleSequenceNotes = (
+    notes: number[],
+    triggerNote: (engine: PracticeAudioEngine, midi: number) => void,
+    stepMs = 210
+  ) => {
+    notes.forEach((midi, idx) => {
+      const play = () => {
+        if (audioEngineRef.current) {
+          triggerNote(audioEngineRef.current, midi)
+        }
+      }
+      if (idx === 0) {
+        play()
+      } else {
+        const timerId = window.setTimeout(play, idx * stepMs)
+        sequenceTimersRef.current.push(timerId)
+      }
+    })
+  }
+
+  const getScalePlaybackNotes = (entry: TheoryEntry, octaveShift = 0): number[] => {
+    const base = entry.pianoVoicing.rhPitches.length > 0 ? entry.pianoVoicing.rhPitches : entry.pianoMidi
+    const shifted = base.map((m) => m + octaveShift)
+    if (shifted.length > 0 && shifted.length < 10) {
+      return [...shifted, shifted[0]! + 12]
+    }
+    return shifted
+  }
 
   const playGuitarVoicing = (entry: TheoryEntry) => {
     if (!audioEngineRef.current) return
+    clearSequencePlayback()
     audioEngineRef.current.unlock()
     audioEngineRef.current.stopAllSounds()
-    // Pluck fretted strings from low to high
-    const midiNotes = entry.pianoMidi
-    audioEngineRef.current.playGuitarStrum(midiNotes, 'down', true, 2.5)
+
+    if (entry.category === 'scales') {
+      const base = entry.pianoVoicing.rhPitches
+      const shift = (base[base.length - 1] ?? 60) > 68 ? -12 : 0
+      const scaleMidis = getScalePlaybackNotes(entry, shift)
+      scheduleSequenceNotes(scaleMidis, (engine, midi) => {
+        engine.playGuitarPluck(midi, 0.95, 0.84)
+      })
+      return
+    }
+
+    // Derive pitches strictly from the displayed guitar fretboard voicing
+    const fretboardMidis = guitarFretsToMidi(entry.guitarVoicing)
+    const midiNotes = fretboardMidis.length > 0 ? fretboardMidis : entry.pianoMidi
+    audioEngineRef.current.playGuitarStrum(midiNotes, 'down', true, 2.5, undefined, 0.035)
   }
 
   const playPianoVoicing = (entry: TheoryEntry) => {
     if (!audioEngineRef.current) return
+    clearSequencePlayback()
     audioEngineRef.current.unlock()
     audioEngineRef.current.stopAllSounds()
+
+    if (entry.category === 'scales') {
+      const scaleMidis = getScalePlaybackNotes(entry, 0)
+      scheduleSequenceNotes(scaleMidis, (engine, midi) => {
+        engine.playPianoNote(midi, 0.85, 0.78, false)
+      })
+      return
+    }
+
     audioEngineRef.current.playPianoVoicing(
       entry.pianoVoicing.lhPitches,
       entry.pianoVoicing.rhPitches,
@@ -302,7 +362,9 @@ export function ChordsScalesPage({
                       className="px-2 py-1 rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold flex items-center gap-1 text-[10px] transition-colors cursor-pointer"
                     >
                       <Volume2 className="size-3" />
-                      <span>Pluck Acoustic</span>
+                      <span>
+                        {activeEntry.category === 'scales' ? 'Play Scale on Guitar' : 'Pluck Acoustic'}
+                      </span>
                     </button>
                   </div>
                   <div className="py-2">
@@ -325,7 +387,9 @@ export function ChordsScalesPage({
                       className="px-2 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1 text-[10px] transition-colors cursor-pointer"
                     >
                       <Volume2 className="size-3" />
-                      <span>Play Piano Voicing</span>
+                      <span>
+                        {activeEntry.category === 'scales' ? 'Play Scale on Piano' : 'Play Piano Voicing'}
+                      </span>
                     </button>
                   </div>
                   <div className="w-full py-2 flex justify-center">

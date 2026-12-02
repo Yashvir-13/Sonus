@@ -134,10 +134,21 @@ export function generateKarplusStrongBuffer(
   const N = Math.max(2, Math.floor(exactDelay))
   const frac = exactDelay - N
 
-  // 2. Frequency-dependent damping factor alpha in [0.990, 0.996]
-  const alpha =
-    opts?.damping ??
-    Math.max(0.990, Math.min(0.996, 0.996 - 0.005 * Math.min(1.0, safeFreq / 1000)))
+  // 2. Frequency-calibrated damping alpha:
+  //    Warm bass decay on wound strings (<= 180 Hz), balanced sustain on treble chord strings (200-450 Hz)
+  //    so top-string 3rds (e.g. F#4/F4 in D/Dm) remain distinct beside open lower strings,
+  //    and natural high-frequency damping above 450 Hz.
+  const clampedFreq = Math.max(60, Math.min(1200, safeFreq))
+  let defaultAlpha: number
+  if (clampedFreq <= 180) {
+    defaultAlpha = 0.9957 - 0.0005 * ((clampedFreq - 60) / 120)
+  } else if (clampedFreq <= 450) {
+    const t = Math.sin((Math.PI * (clampedFreq - 180)) / (450 - 180))
+    defaultAlpha = 0.9952 + 0.0028 * t
+  } else {
+    defaultAlpha = Math.max(0.990, 0.9952 - 0.0022 * Math.min(1.0, (clampedFreq - 450) / 350))
+  }
+  const alpha = opts?.damping ?? Math.max(0.990, Math.min(0.9982, defaultAlpha))
 
   const pluckSmoothing = opts?.pluckSmoothing ?? 0.22
 
@@ -397,6 +408,7 @@ export class PracticeAudioEngine {
   private metronomeSound: 'wooden' | 'digital' = 'wooden'
   private activeGains: Set<GainNode> = new Set()
   private activeSources: Set<AudioBufferSourceNode> = new Set()
+  private activeScheduledSources: Set<{ stop: (when?: number) => void }> = new Set()
   private pluckBufferCache: Map<string, AudioBuffer> = new Map()
   private pianoBufferCache: Map<string, AudioBuffer> = new Map()
   private guitarStringCache: Map<string, AudioBuffer> = new Map()
@@ -464,8 +476,24 @@ export class PracticeAudioEngine {
         // Source already ended or stopped
       }
     }
+    for (const src of this.activeScheduledSources) {
+      try {
+        src.stop(now + 0.02)
+      } catch {
+        // Scheduled source already stopped
+      }
+    }
     this.activeGains.clear()
     this.activeSources.clear()
+    this.activeScheduledSources.clear()
+  }
+
+  private resolveStartTime(ctx: AudioContext, explicitTime?: number): number {
+    if (explicitTime !== undefined) {
+      return Math.max(0, explicitTime)
+    }
+    // Leave a tiny 35ms runway when AudioContext is resuming from suspended state so Beat 1 isn't clipped
+    return ctx.state === 'suspended' ? ctx.currentTime + 0.035 : ctx.currentTime
   }
 
   private getContext(): AudioContext | null {
@@ -504,13 +532,28 @@ export class PracticeAudioEngine {
    * @param isDownbeat True for beat 1 of measure (higher pitch & distinct woodblock timbre).
    * @param time Optional audio timeline timestamp for lookahead scheduling.
    */
-  public playClick(isDownbeat = false, time?: number): void {
+  public playClick(
+    isDownbeat = false,
+    time?: number,
+    options?: Pick<WoodenClickOptions, 'gainScale' | 'cavityHz'>
+  ): void {
     const ctx = this.getContext()
     if (!ctx) return
+    const targetTime = this.resolveStartTime(ctx, time)
+    const clickOptions: WoodenClickOptions = {
+      isDownbeat,
+      time: targetTime,
+      gainScale: options?.gainScale,
+      cavityHz: options?.cavityHz,
+      onNodesCreated: (gains, sources) => {
+        gains.forEach((g) => this.registerGain(g))
+        sources.forEach((s) => this.activeScheduledSources.add(s))
+      },
+    }
     if (this.metronomeSound === 'digital') {
-      playDigitalClick(ctx, isDownbeat, time)
+      playDigitalClick(ctx, clickOptions)
     } else {
-      playWoodenClick(ctx, isDownbeat, time)
+      playWoodenClick(ctx, clickOptions)
     }
   }
 
@@ -533,7 +576,7 @@ export class PracticeAudioEngine {
       const midi = parsePitchToMidi(pitch)
       const freq = midiToFreq(midi, this.concertPitchHz)
       const sampleRate = ctx.sampleRate || 44100
-      const startTime = time !== undefined ? Math.max(0, time) : ctx.currentTime
+      const startTime = this.resolveStartTime(ctx, time)
 
       // Guard against incomplete test mocks in headless environments
       if (
@@ -642,13 +685,15 @@ export class PracticeAudioEngine {
    * @param isAccented Whether this strum has dynamic accent.
    * @param durationSec Total ringing duration in seconds.
    * @param time Scheduled AudioContext timestamp in seconds.
+   * @param sweepStepSec Optional inter-string sweep stagger in seconds (e.g. 0.032s for educational strums).
    */
   public playGuitarStrum(
     pitches: (string | number)[],
     direction: 'down' | 'up' = 'down',
     isAccented = false,
     durationSec = 2.0,
-    time?: number
+    time?: number,
+    sweepStepSec?: number
   ): void {
     const ctx = this.getContext()
     if (!ctx) return
@@ -657,11 +702,11 @@ export class PracticeAudioEngine {
     if (parsedMidis.length === 0) return
 
     try {
-      const now = time !== undefined ? Math.max(0, time) : ctx.currentTime
+      const now = this.resolveStartTime(ctx, time)
       const sampleRate = ctx.sampleRate || 44100
       // Order strings based on strum direction
       const strumPitches = direction === 'down' ? parsedMidis : parsedMidis.toReversed()
-      const sweepStep = isAccented ? 0.004 : 0.006 // 4ms (accented) or 6ms (normal)
+      const sweepStep = sweepStepSec ?? (isAccented ? 0.004 : 0.006) // 4ms (accented) or 6ms (normal)
       const velocity = isAccented ? 0.85 : 0.65
 
       if (
@@ -745,7 +790,7 @@ export class PracticeAudioEngine {
     if (!ctx) return
 
     try {
-      const now = time !== undefined ? Math.max(0, time) : ctx.currentTime
+      const now = this.resolveStartTime(ctx, time)
       const midi = parsePitchToMidi(pitch)
       const sampleRate = ctx.sampleRate || 44100
 

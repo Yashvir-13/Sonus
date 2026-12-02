@@ -10,6 +10,11 @@ export interface WoodenClickOptions {
   isDownbeat?: boolean
   time?: number
   gainScale?: number
+  cavityHz?: number
+  onNodesCreated?: (
+    gains: GainNode[],
+    sources: Array<{ stop: (when?: number) => void }>
+  ) => void
 }
 
 /**
@@ -51,8 +56,15 @@ export function playWoodenClick(
 
     const t0 = Math.max(0, scheduledTime)
 
-    // Woodblock cavity resonance: 1150Hz downbeat ("tok") vs 850Hz upbeat ("tek")
-    const cavityFreq = isDownbeat ? 1150 : 850
+    // Woodblock cavity resonance: 1150Hz downbeat ("tok") vs 850Hz upbeat ("tek"), or custom cavityHz
+    const customHz =
+      typeof isDownbeatOrOptions === 'object' ? isDownbeatOrOptions.cavityHz : undefined
+    const cavityFreq =
+      customHz !== undefined
+        ? Math.max(250, Math.min(3000, customHz))
+        : isDownbeat
+          ? 1150
+          : 850
     // Fast initial transient: pitch drops approx 18% in the first 4ms
     const startFreq = cavityFreq * 1.18
     const peakVolume = (isDownbeat ? 0.65 : 0.40) * scale
@@ -100,6 +112,10 @@ export function playWoodenClick(
 
     knockOsc.start(t0)
     knockOsc.stop(t0 + 0.035)
+
+    if (typeof isDownbeatOrOptions === 'object' && isDownbeatOrOptions.onNodesCreated) {
+      isDownbeatOrOptions.onNodesCreated([cavityGain, knockGain], [cavityOsc, knockOsc])
+    }
   } catch {
     // AudioContext might be restricted or closed before user gesture
   }
@@ -132,7 +148,14 @@ export function playDigitalClick(
         : 1.0
 
     const t0 = Math.max(0, scheduledTime)
-    const freq = isDownbeat ? 1760 : 880
+    const customHz =
+      typeof isDownbeatOrOptions === 'object' ? isDownbeatOrOptions.cavityHz : undefined
+    const freq =
+      customHz !== undefined
+        ? Math.max(250, Math.min(3500, customHz))
+        : isDownbeat
+          ? 1760
+          : 880
     const peak = (isDownbeat ? 0.35 : 0.22) * scale
 
     const osc = ctx.createOscillator()
@@ -147,6 +170,10 @@ export function playDigitalClick(
     gain.connect(ctx.destination)
     osc.start(t0)
     osc.stop(t0 + 0.022)
+
+    if (typeof isDownbeatOrOptions === 'object' && isDownbeatOrOptions.onNodesCreated) {
+      isDownbeatOrOptions.onNodesCreated([gain], [osc])
+    }
   } catch {
     // AudioContext might be restricted or closed before user gesture
   }

@@ -220,6 +220,23 @@ describe('Metronome & Wooden Click Audio Synthesis', () => {
       expect(gains[1].gain.setValueAtTime).toHaveBeenCalledWith(0.10, 3.0)
     })
 
+    it('supports custom cavityHz for secondary compound accents and onNodesCreated registration', () => {
+      const registered: Array<{ gains: unknown[]; sources: unknown[] }> = []
+      playWoodenClick(mockCtx, {
+        isDownbeat: false,
+        cavityHz: 980,
+        gainScale: 0.72,
+        time: 1.5,
+        onNodesCreated: (g, s) => registered.push({ gains: g, sources: s }),
+      })
+
+      expect(oscillators[0].frequency.exponentialRampToValueAtTime).toHaveBeenCalledWith(980, 1.504)
+      expect(filters[0].frequency.setValueAtTime).toHaveBeenCalledWith(980, 1.5)
+      expect(registered).toHaveLength(1)
+      expect(registered[0]!.gains).toHaveLength(2)
+      expect(registered[0]!.sources).toHaveLength(2)
+    })
+
     it('safely catches errors and suppresses crashes when AudioContext throws', () => {
       const faultyCtx = {
         currentTime: 0,

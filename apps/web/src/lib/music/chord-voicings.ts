@@ -138,6 +138,19 @@ const CHORD_INTERVALS: Record<string, number[]> = {
 const GUITAR_STRING_MIDI = [40, 45, 50, 55, 59, 64]
 
 /**
+ * Derive sounding MIDI pitch numbers (low E string -> high e string) from a guitar chord diagram.
+ */
+export function guitarFretsToMidi(guitarTab: GuitarTabVoicing): number[] {
+  const pitches: number[] = []
+  guitarTab.frets.forEach((fret, stringIdx) => {
+    if (fret !== null && fret >= 0 && stringIdx < GUITAR_STRING_MIDI.length) {
+      pitches.push(GUITAR_STRING_MIDI[stringIdx]! + fret)
+    }
+  })
+  return pitches
+}
+
+/**
  * Standard chord fret dictionary for common guitar voicings.
  */
 export const STANDARD_GUITAR_VOICINGS: Record<string, GuitarTabVoicing> = {
@@ -485,13 +498,8 @@ export function resolveChordVoicing(chordName: string): VoicingDefinition {
     guitarTab = domainChord.getGuitarVoicing()
   }
 
-  // Expected MIDI pitches from guitar tab (or fallback to piano)
-  const expectedPitches: number[] = []
-  guitarTab.frets.forEach((fret, stringIdx) => {
-    if (fret !== null) {
-      expectedPitches.push(GUITAR_STRING_MIDI[stringIdx] + fret)
-    }
-  })
+  // Expected MIDI pitches from guitar tab (low to high sounding strings)
+  const expectedPitches = guitarFretsToMidi(guitarTab)
 
   // Piano Voicing and Pitch Spelling computed via MusicalChord domain entity
   const pianoVoicing = domainChord.getPianoVoicing()
