@@ -173,6 +173,13 @@ describe('Application URL Routing & Slugs', () => {
       expect(parseRouteFromPath('/guitar-tuner')).toEqual({ view: 'tuner' })
     })
 
+    it('resolves /foundations, /learn, /guide, and /basics to foundations view', () => {
+      expect(parseRouteFromPath('/foundations')).toEqual({ view: 'foundations' })
+      expect(parseRouteFromPath('/learn')).toEqual({ view: 'foundations' })
+      expect(parseRouteFromPath('/guide')).toEqual({ view: 'foundations' })
+      expect(parseRouteFromPath('/basics')).toEqual({ view: 'foundations' })
+    })
+
     it('resolves /audio and /bench to audio test bench', () => {
       expect(parseRouteFromPath('/audio')).toEqual({ view: 'audio' })
       expect(parseRouteFromPath('/bench')).toEqual({ view: 'audio' })
@@ -193,6 +200,7 @@ describe('Application URL Routing & Slugs', () => {
   describe('viewToPath', () => {
     it('generates correct paths for each view', () => {
       expect(viewToPath('landing')).toBe('/')
+      expect(viewToPath('foundations')).toBe('/foundations')
       expect(viewToPath('theory')).toBe('/chords-and-scales')
       expect(viewToPath('tuner')).toBe('/tuner')
       expect(viewToPath('progress')).toBe('/progress')

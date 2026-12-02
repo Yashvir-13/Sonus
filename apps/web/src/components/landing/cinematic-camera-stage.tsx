@@ -35,6 +35,7 @@ gsap.registerPlugin(ScrollTrigger)
 
 export type CinematicCameraStageProps = {
   onEnterStudio?: (songId?: string) => void
+  onOpenFoundations?: () => void
   onOpenTheory?: () => void
   onOpenTuner?: () => void
   onOpenProgress?: () => void
@@ -49,6 +50,7 @@ const PREVIEW_CHORDS = ['C', 'G', 'Am', 'D'] as const
 
 export function CinematicCameraStage({
   onEnterStudio,
+  onOpenFoundations,
   onOpenTheory,
   onOpenTuner,
   onOpenProgress,
@@ -587,13 +589,24 @@ export function CinematicCameraStage({
             Practice piano and guitar with flowing sheet music, interactive chord diagrams, live
             pitch listening, bar-by-bar timing feedback, and tempo loop drills.
           </p>
-          <button
-            type="button"
-            onClick={() => onEnterStudio?.(selectedSongId)}
-            className="px-6 py-3 rounded-lg bg-amber-500 text-zinc-950 font-mono text-xs font-semibold tracking-wide cursor-pointer"
-          >
-            Enter Practice Studio
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onEnterStudio?.(selectedSongId)}
+              className="px-6 py-3 rounded-lg bg-amber-500 text-zinc-950 font-mono text-xs font-semibold tracking-wide cursor-pointer"
+            >
+              Enter Practice Studio
+            </button>
+            {onOpenFoundations && (
+              <button
+                type="button"
+                onClick={onOpenFoundations}
+                className="px-5 py-3 rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 font-mono text-xs font-semibold tracking-wide cursor-pointer"
+              >
+                Foundations Guide
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -785,6 +798,15 @@ export function CinematicCameraStage({
 
             {/* Bottom Quiet Unboxed Text Links — Zero Box Clutter */}
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono text-zinc-800 dark:text-zinc-300">
+              {onOpenFoundations && (
+                <button
+                  type="button"
+                  onClick={onOpenFoundations}
+                  className="hover:text-amber-600 dark:hover:text-amber-400 underline-offset-4 hover:underline cursor-pointer font-semibold"
+                >
+                  New to music? Foundations Guide ↗
+                </button>
+              )}
               {onOpenTheory && (
                 <button
                   type="button"

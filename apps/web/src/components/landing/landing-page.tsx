@@ -11,6 +11,7 @@ gsap.registerPlugin(ScrollTrigger)
 
 export type LandingPageProps = {
   onEnterStudio?: (songId?: string) => void
+  onOpenFoundations?: () => void
   onOpenTheory?: () => void
   onOpenTuner?: () => void
   onOpenProgress?: () => void
@@ -22,6 +23,7 @@ export type LandingPageProps = {
 
 export function LandingPage({
   onEnterStudio,
+  onOpenFoundations,
   onOpenTheory,
   onOpenTuner,
   onOpenProgress,
@@ -90,6 +92,7 @@ export function LandingPage({
     >
       <MastheadNav
         onEnterStudio={() => handleEnter()}
+        onOpenFoundations={onOpenFoundations}
         onOpenTheory={onOpenTheory}
         onOpenTuner={onOpenTuner}
         onOpenProgress={onOpenProgress}
@@ -109,6 +112,7 @@ export function LandingPage({
 
       <CinematicCameraStage
         onEnterStudio={(songId) => handleEnter(songId)}
+        onOpenFoundations={onOpenFoundations}
         onOpenTheory={onOpenTheory}
         onOpenTuner={onOpenTuner}
         onOpenProgress={onOpenProgress}

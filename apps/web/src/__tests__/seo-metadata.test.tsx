@@ -54,4 +54,16 @@ describe('Dynamic Route Document Title, Canonical & Open Graph Sync', () => {
     const robots = document.head.querySelector('meta[name="robots"]')
     expect(robots?.getAttribute('content')).toBe('noindex, nofollow')
   })
+
+  it('updates document.title and canonical URL for /foundations route', async () => {
+    window.history.pushState({}, '', '/foundations')
+    render(<App defaultSignedIn={false} />)
+
+    await waitFor(() => {
+      expect(document.title).toContain('Foundations')
+    })
+
+    const canonical = document.head.querySelector('link[rel="canonical"]')
+    expect(canonical?.getAttribute('href')).toBe('https://sonus.yashvirafterhours.me/foundations')
+  })
 })

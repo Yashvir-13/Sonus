@@ -89,4 +89,23 @@ describe('App Route Instrument Launch & Smooth Lazy Transitions', () => {
       { timeout: 12000 }
     )
   }, 20000)
+
+  it('navigates cleanly to Foundations from the landing page', async () => {
+    window.history.pushState({}, '', '/')
+    render(<App defaultSignedIn={false} />)
+
+    const foundationsBtns = await screen.findAllByRole(
+      'button',
+      { name: /Foundations/i },
+      { timeout: 10000 }
+    )
+    fireEvent.click(foundationsBtns[0]!)
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('foundations-page')).toBeDefined()
+      },
+      { timeout: 12000 }
+    )
+  }, 20000)
 })

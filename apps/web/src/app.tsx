@@ -43,10 +43,11 @@ import type { TakeEvaluationResponse } from '@/api/sessions'
 import { SettingsModal, loadStoredPreferences, type StudioPreferences } from '@/components/settings/settings-modal'
 import { StudioSessionSelector } from '@/components/practice/studio-session-selector'
 import { ThemeToggle } from '@/components/theme/theme-toggle'
-import { Music, BookOpen, Disc, TrendingUp, Users, Sliders, ChevronDown, SlidersHorizontal } from 'lucide-react'
+import { Music, BookOpen, Disc, TrendingUp, Users, Sliders, ChevronDown, SlidersHorizontal, Compass } from 'lucide-react'
 
 // Code-split heavy views to prevent monolithic bundle and ensure instantaneous initial load
 const LandingPage = lazy(() => import('@/components/landing/landing-page').then((m) => ({ default: m.LandingPage })))
+const FoundationsPage = lazy(() => import('@/components/foundations/foundations-page').then((m) => ({ default: m.FoundationsPage })))
 const PracticeStudioCockpit = lazy(() => import('@/components/practice/practice-studio-cockpit').then((m) => ({ default: m.PracticeStudioCockpit })))
 const ProgressDashboardPage = lazy(() => import('@/components/progress/progress-dashboard-page').then((m) => ({ default: m.ProgressDashboardPage })))
 const PeerComparisonPage = lazy(() => import('@/components/community/peer-comparison-page').then((m) => ({ default: m.PeerComparisonPage })))
@@ -56,6 +57,7 @@ const AudioTestBench = lazy(() => import('@/components/dev/audio-test-bench').th
 
 export type AppViewMode =
   | 'landing'
+  | 'foundations'
   | 'practice'
   | 'progress'
   | 'community'
@@ -260,6 +262,9 @@ export function parseRouteFromPath(
     }
     return { view: 'practice' }
   }
+  if (clean === '/foundations' || clean === '/learn' || clean === '/guide' || clean === '/basics') {
+    return { view: 'foundations' }
+  }
   if (clean === '/progress' || clean === '/dashboard' || clean === '/coach') {
     return { view: 'progress' }
   }
@@ -288,6 +293,8 @@ export function viewToPath(view: AppViewMode, songId?: string): string {
   switch (view) {
     case 'landing':
       return '/'
+    case 'foundations':
+      return '/foundations'
     case 'practice':
       return songId ? `/practice/${exerciseIdToSlug(songId)}` : '/practice'
     case 'theory':
@@ -585,6 +592,7 @@ export default function App({
   useEffect(() => {
     if (typeof window === 'undefined') return
     const timer = window.setTimeout(() => {
+      void import('@/components/foundations/foundations-page')
       void import('@/components/theory/chords-scales-page')
       void import('@/components/tuner/guitar-tuner-page')
       void import('@/components/progress/progress-dashboard-page')
@@ -605,6 +613,11 @@ export default function App({
         title: 'Sonus — Adaptive Musical Practice System',
         description:
           'Practice piano and guitar with flowing notation, bar-by-bar timing diagnostics, hand preparation shapes, chord & scale atlas, and precision tuner.',
+      },
+      foundations: {
+        title: 'Music Foundations & Instrument Guide — Sonus',
+        description:
+          'Interactive beginner study guide for piano and guitar: instrument anatomy, Middle C, open strings, half steps, rhythm & meter, reading staff/TAB, scales, and first chords.',
       },
       practice: {
         title: selectedSong?.title
@@ -845,8 +858,9 @@ export default function App({
   }
 
   const handleLaunchChordDrill = useCallback(
-    (chordSymbol: string) => {
-      const drill = createChordDrillExercise(chordSymbol, studioPrefs.defaultInstrument || 'guitar')
+    (chordSymbol: string, preferredInstrument?: 'guitar' | 'piano') => {
+      const targetInst = preferredInstrument || studioPrefs.defaultInstrument || 'guitar'
+      const drill = createChordDrillExercise(chordSymbol, targetInst)
       setAvailableExercises((prev) => {
         const idx = prev.findIndex((e) => e.id === drill.id)
         if (idx >= 0) {
@@ -857,7 +871,7 @@ export default function App({
         return [...prev, drill]
       })
       setSelectedSongId(drill.id)
-      syncInstrumentForSongId(drill.id)
+      syncInstrumentForSongId(drill.id, targetInst)
       setPendingLoopDrill(null)
       navigateToView('practice', drill.id)
     },
@@ -1050,9 +1064,10 @@ export default function App({
           </div>
 
           {/* Zone 2: Navigation Tabs with crisp instant active indicator */}
-          <nav className="order-3 xl:order-2 w-full xl:w-auto xl:shrink-0 flex items-center justify-start sm:justify-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs font-mono overflow-x-auto xl:overflow-visible scrollbar-none pb-0.5 xl:pb-0">
+          <nav className="order-3 xl:order-2 w-full xl:w-auto xl:shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-start sm:justify-center gap-1 text-[11px] sm:text-xs font-mono sm:overflow-x-auto xl:overflow-visible scrollbar-none pb-0.5 xl:pb-0">
             {(
               [
+                { id: 'foundations', testId: 'nav-pill-foundations', label: 'Foundations', shortLabel: 'Learn', icon: Compass },
                 { id: 'practice', testId: 'nav-pill-practice', label: 'Practice', shortLabel: 'Studio', icon: Music },
                 { id: 'theory', testId: 'nav-pill-theory', label: 'Chords & Scales', shortLabel: 'Chords', icon: BookOpen },
                 { id: 'tuner', testId: 'nav-pill-tuner', label: 'Guitar Tuner', shortLabel: 'Tuner', icon: Disc },
@@ -1071,6 +1086,8 @@ export default function App({
                     onMouseEnter={() => {
                       if (tab.id === 'practice') {
                         void import('@/components/practice/practice-studio-cockpit')
+                      } else if (tab.id === 'foundations') {
+                        void import('@/components/foundations/foundations-page')
                       }
                     }}
                     onClick={() => navigateToView(tab.id)}
@@ -1134,6 +1151,7 @@ export default function App({
                 navigateToView('practice')
               }
             }}
+            onOpenFoundations={() => navigateToView('foundations')}
             onOpenTheory={() => navigateToView('theory')}
             onOpenTuner={() => navigateToView('tuner')}
             onOpenProgress={() => navigateToView('progress')}
@@ -1145,6 +1163,21 @@ export default function App({
             isSignedIn={isSignedIn}
             userButtonSlot={effectiveUserButtonSlot}
           />
+      )}
+
+      {activeView === 'foundations' && (
+        <FoundationsPage
+          onBackToLanding={() => navigateToView('landing')}
+          onOpenTuner={() => navigateToView('tuner')}
+          onOpenTheory={() => navigateToView('theory')}
+          onOpenPracticeSong={(songId, instrument) => {
+            setSelectedSongId(songId)
+            syncInstrumentForSongId(songId, instrument)
+            setPendingLoopDrill(null)
+            navigateToView('practice', songId)
+          }}
+          onOpenPracticeChord={(chordSymbol, instrument) => handleLaunchChordDrill(chordSymbol, instrument)}
+        />
       )}
 
       {activeView === 'practice' && (

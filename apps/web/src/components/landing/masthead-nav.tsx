@@ -4,6 +4,7 @@ import { ArrowUpRight } from 'lucide-react'
 
 export type MastheadNavProps = {
   onEnterStudio?: () => void
+  onOpenFoundations?: () => void
   onOpenTheory?: () => void
   onOpenTuner?: () => void
   onOpenProgress?: () => void
@@ -16,6 +17,7 @@ export type MastheadNavProps = {
 
 export function MastheadNav({
   onEnterStudio,
+  onOpenFoundations,
   onOpenTheory,
   onOpenTuner,
   onOpenProgress,
@@ -82,6 +84,15 @@ export function MastheadNav({
         >
           Song Library
         </button>
+        {onOpenFoundations && (
+          <button
+            type="button"
+            onClick={onOpenFoundations}
+            className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b border-transparent hover:border-amber-500/70"
+          >
+            Foundations
+          </button>
+        )}
         {onOpenTheory && (
           <button
             type="button"
