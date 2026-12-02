@@ -21,6 +21,7 @@ ClerkIdentityDep = Annotated[ClerkIdentity, Depends(require_clerk_identity)]
 ```
 
 - Env: `CLERK_SECRET_KEY` (fail if missing)
+- Optional Env: `CLERK_JWT_KEY` (PEM public key passed to `AuthenticateRequestOptions(jwt_key=...)` for networkless verification when configured)
 - Errors: `Unauthorized` / `Unprocessable` from `src.lib.exception`
 - `User.id` == Clerk JWT `sub` == `identity.user_id`
 - In `ENV=development`, allow `dev_token` (or `dev`) for non-browser tooling (Postman, cURL) to eliminate 60s JWT expirations.
@@ -73,4 +74,10 @@ async def get_me(
 For endpoints supporting both file uploads (e.g. WAV multipart takes) and client telemetry/events (JSON):
 - Use `request: Request` with `request.headers.get("content-type")` branching.
 - Do not combine `File()` and JSON Pydantic bodies in the same route signature (causes Starlette 422 conflicts).
+
+## Take Payloads, ML Concurrency & Catalog Bounds
+
+- Always parse JSON take bodies via `read_bounded_json_body(request, max_bytes=DEFAULT_MAX_JSON_BODY_BYTES)` (`413`) and cap `played_chords` length relative to the exercise's reference chord count (`422`).
+- Never execute CPU-bound alignment or domain evaluation (`PracticeTakeEvaluator._evaluate_domain`) directly on the FastAPI asyncio event loop; run inside `async with ml_concurrency_limiter(): await anyio.to_thread.run_sync(...)`.
+- Paginate catalog list endpoints (`GET /api/exercises` default `limit=20, le=100` with `X-Total-Count` / `X-Limit` / `X-Offset`) and support `include_progression=false` for slim client bootstrapping.
 

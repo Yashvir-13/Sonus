@@ -72,3 +72,10 @@ export async function fetchMe(token: string): Promise<UserDto> {
 ```
 
 Never hard-code `http://localhost:8000` in components.
+
+## Bundle Splitting, Navigation & Scroll Hygiene
+
+- Keep landing (`/`) lightweight: import metadata summaries (`song-catalog-index.ts`) instead of `song-catalog.ts`, isolate shared utilities (`chord-voicings`, `@tonaljs`) in their own `vite.config.ts` `manualChunks` group so Rolldown never merges `music-catalog` or `vendor-vexflow` into initial `<link rel="modulepreload">` tags, and verify `dist/index.html` preloads + `/` network requests after bundle changes.
+- Use instant CSS `transition-colors` on top-level route tabs instead of Framer Motion `layoutId` + `<AnimatePresence mode="wait">` + `startTransition`, which causes visible pill lag between route switches.
+- Do not pair GSAP `ScrollTrigger.snap` with Lenis smooth scroll (competing scroll controllers eat mid-scroll clicks and overshoot targets). Keep adjacent scroll-stage opacity windows aligned with rail-active thresholds and use `force: true` on programmatic `lenis.scrollTo` jumps.
+- Never apply CSS `mask-image` alpha gradients over interactive pill strips (`M1..M24`), which dims or clips pills right before scroll chevrons on `1280px` viewports.
