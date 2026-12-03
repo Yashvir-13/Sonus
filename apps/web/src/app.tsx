@@ -2,6 +2,11 @@ import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } fro
 import { MotionConfig } from 'motion/react'
 import { UserButton } from '@clerk/react'
 import { SignInModal } from '@/components/auth/sign-in-modal'
+import {
+  clearPendingClerkAuthState,
+  hasPendingClerkAuthHash,
+  PENDING_AUTH_MODAL_STORAGE_KEY,
+} from '@/lib/auth/clerk-auth-helpers'
 import { AuthShell } from '@/components/auth/auth-shell'
 import {
   updateBktMastery,
@@ -333,8 +338,22 @@ export default function App({
     ? controlledIsSignedIn
     : Boolean(defaultSignedIn || userButtonSlot || demoSignedIn)
 
-  const [showSignInModal, setShowSignInModal] = useState(false)
+  const [showSignInModal, setShowSignInModal] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    if (hasPendingClerkAuthHash(window.location.hash)) return true
+    try {
+      return Boolean(window.sessionStorage.getItem(PENDING_AUTH_MODAL_STORAGE_KEY))
+    } catch {
+      return false
+    }
+  })
   const effectiveShowSignInModal = showSignInModal && !isSignedIn
+
+  useEffect(() => {
+    if (isSignedIn) {
+      clearPendingClerkAuthState()
+    }
+  }, [isSignedIn])
   const [authReturnUrl, setAuthReturnUrl] = useState<string>('/practice')
   const [selectedSongId, setSelectedSongId] = useState<string>(initialRoute.songId || 'ex_guitar_knockin')
   const [pendingLoopDrill, setPendingLoopDrill] = useState<{

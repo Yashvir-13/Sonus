@@ -1,7 +1,14 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { ClerkLoaded, ClerkLoading, SignIn, SignUp } from '@clerk/react'
+import { ClerkLoaded, ClerkLoading, SignIn, SignUp, useClerk } from '@clerk/react'
 import { X } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
+import {
+  clearPendingClerkAuthState,
+  hasPendingClerkAuthHash,
+  isUnregisteredSignInVerification,
+  PENDING_AUTH_MODAL_STORAGE_KEY,
+  type SignInVerificationSnapshot,
+} from '@/lib/auth/clerk-auth-helpers'
 
 export type SignInModalProps = {
   isOpen: boolean
@@ -10,6 +17,43 @@ export type SignInModalProps = {
   returnUrl?: string
   initialMode?: 'sign-in' | 'sign-up'
   isSignedIn?: boolean
+}
+
+function ClerkAuthTransferMonitor({
+  authMode,
+  onUnregisteredUser,
+}: {
+  authMode: 'sign-in' | 'sign-up'
+  onUnregisteredUser: () => void
+}): null {
+  const clerk = useClerk()
+  const triggeredRef = useRef(false)
+
+  useEffect(() => {
+    if (authMode !== 'sign-in') {
+      triggeredRef.current = false
+      return
+    }
+
+    const inspectVerification = (verification: SignInVerificationSnapshot) => {
+      if (!triggeredRef.current && isUnregisteredSignInVerification(verification)) {
+        triggeredRef.current = true
+        onUnregisteredUser()
+      }
+    }
+
+    inspectVerification(clerk.client?.signIn?.firstFactorVerification)
+
+    const unsubscribe = clerk.addListener((resources) => {
+      inspectVerification(resources.client?.signIn?.firstFactorVerification)
+    })
+
+    return () => {
+      unsubscribe()
+    }
+  }, [authMode, clerk, onUnregisteredUser])
+
+  return null
 }
 
 export function SignInModal({
@@ -23,16 +67,49 @@ export function SignInModal({
   const { isDark } = useTheme()
   const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>(initialMode)
   const [prevInitialMode, setPrevInitialMode] = useState(initialMode)
+  const [authNotice, setAuthNotice] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const closingFromEffectRef = useRef(false)
   const pointerStartedOutsideRef = useRef(false)
 
+  const handleExplicitClose = () => {
+    clearPendingClerkAuthState()
+    setAuthNotice(null)
+    onClose()
+  }
+
   useEffect(() => {
     if (isSignedIn && isOpen) {
+      clearPendingClerkAuthState()
+      setAuthNotice(null)
       if (onSuccess) onSuccess()
       onClose()
     }
   }, [isSignedIn, isOpen, onSuccess, onClose])
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return
+    const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+    const hasClerkKey = Boolean(publishableKey && publishableKey !== '<YOUR_CLERK_PUBLISHABLE_KEY>')
+    if (!hasClerkKey) return
+    try {
+      window.sessionStorage.setItem(PENDING_AUTH_MODAL_STORAGE_KEY, authMode)
+    } catch {
+      // Ignore storage failures
+    }
+  }, [isOpen, authMode])
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return
+    const syncHashMode = () => {
+      const h = window.location.hash.toLowerCase()
+      if (h.startsWith('#/sign-up')) setAuthMode('sign-up')
+      else if (h.startsWith('#/sign-in')) setAuthMode('sign-in')
+    }
+    syncHashMode()
+    window.addEventListener('hashchange', syncHashMode)
+    return () => window.removeEventListener('hashchange', syncHashMode)
+  }, [isOpen])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -98,7 +175,7 @@ export function SignInModal({
       closedby="any"
       onClose={() => {
         if (!closingFromEffectRef.current) {
-          onClose()
+          handleExplicitClose()
         }
       }}
       onPointerDown={(e) => {
@@ -120,7 +197,7 @@ export function SignInModal({
         const outside =
           e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
         if (outside) {
-          onClose()
+          handleExplicitClose()
         }
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 p-6 sm:p-8 shadow-2xl text-zinc-900 dark:text-zinc-100 max-h-[92vh] overflow-y-auto scrollbar-none backdrop:bg-black/75 backdrop:backdrop-blur-md"
@@ -128,7 +205,7 @@ export function SignInModal({
         {/* Close Button */}
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleExplicitClose}
           className="absolute top-4 right-4 rounded-lg p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
           aria-label="Close dialog"
         >
@@ -155,7 +232,10 @@ export function SignInModal({
             <div className="flex border-b border-zinc-200 dark:border-zinc-800 mb-5 w-full">
               <button
                 type="button"
-                onClick={() => setAuthMode('sign-in')}
+                onClick={() => {
+                  setAuthNotice(null)
+                  setAuthMode('sign-in')
+                }}
                 className={`flex-1 py-2.5 text-xs font-mono font-semibold text-center border-b-2 transition-colors cursor-pointer ${
                   authMode === 'sign-in'
                     ? 'border-amber-500 text-amber-600 dark:text-amber-500'
@@ -176,6 +256,17 @@ export function SignInModal({
                 Create Account
               </button>
             </div>
+
+            {authNotice && (
+              <div
+                role="alert"
+                data-testid="auth-user-not-found-banner"
+                className="w-full mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs font-mono text-red-700 dark:text-red-300"
+              >
+                <strong className="font-bold block mb-0.5">Account not found</strong>
+                <span>{authNotice}</span>
+              </div>
+            )}
 
             {(() => {
               const clerkAppearance = {
@@ -220,9 +311,28 @@ export function SignInModal({
                     </div>
                   </ClerkLoading>
                   <ClerkLoaded>
+                    <ClerkAuthTransferMonitor
+                      authMode={authMode}
+                      onUnregisteredUser={() => {
+                        setAuthNotice("This user doesn't exist. Create an account below to continue.")
+                        setAuthMode('sign-up')
+                        if (
+                          typeof window !== 'undefined' &&
+                          hasPendingClerkAuthHash(window.location.hash)
+                        ) {
+                          window.history.replaceState(
+                            null,
+                            '',
+                            `${window.location.pathname}${window.location.search}`
+                          )
+                        }
+                      }}
+                    />
                     {authMode === 'sign-in' ? (
                       <SignIn
                         routing="hash"
+                        transferable={false}
+                        signUpUrl="#/sign-up"
                         fallbackRedirectUrl={returnUrl}
                         forceRedirectUrl={returnUrl}
                         appearance={clerkAppearance}
@@ -230,6 +340,7 @@ export function SignInModal({
                     ) : (
                       <SignUp
                         routing="hash"
+                        signInUrl="#/sign-in"
                         fallbackRedirectUrl={returnUrl}
                         forceRedirectUrl={returnUrl}
                         appearance={clerkAppearance}
