@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { ClerkProvider } from '@clerk/react'
+import { Analytics } from '@vercel/analytics/react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/inter/400.css'
 import '@fontsource/inter/500.css'
@@ -40,5 +41,6 @@ createRoot(document.getElementById('root')!).render(
         </ClerkProvider>
       </ClerkErrorBoundary>
     )}
+    <Analytics />
   </StrictMode>,
 )
